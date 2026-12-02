@@ -16,10 +16,12 @@
 # the opt-in flags). Opt-in per host via `unifi_network_dhcp_pxe_enabled` /
 # `unifi_network_port_forward_enabled` / `unifi_network_dns_record_enabled` /
 # `unifi_network_ip_reservation_enabled` (all default false), set in
-# host_vars. unifi_network_ip_reservation is NOT yet enabled anywhere —
-# deliberately left opt-in-only until plan Task 2's NetBox backfill has
-# landed and the role's live verification (README "UDM endpoint") covers
-# the POST/pre-provision path, not just PUT/update. Credentials:
+# host_vars. unifi_network_ip_reservation is enabled on nas-sdg since
+# 2026-11-18 (after the NetBox backfill), and the scheduled
+# ansible-reconcile.yml workflow runs this playbook daily, so NetBox is
+# the source of truth for fixed IPs. Its POST path (a MAC the UDM has no
+# client record for yet) is still not verified live; see the role README's
+# "UDM endpoint". Credentials:
 # 1Password vault "Automation" > "UniFi UDM Pro (ansible)" for the UDM,
 # vault "nas-overlay" > "nas-sdg netbox" for NetBox (read-only) — see
 # each role's README.
