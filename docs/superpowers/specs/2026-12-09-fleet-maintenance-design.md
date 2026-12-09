@@ -139,10 +139,9 @@ capability-gating rule:
 - `fleet-maint fire` is internal and runs these steps in order:
   1. If `--if-needed` was set and the reboot is no longer needed, stop.
   2. Run the built-in guards, then the declared `guards`, then probe the `peers`.
-  3. If a guard fails, re-arm the timer 20 minutes later, until `--deadline`.
-     The new time must fall outside every `--blackout <start>-<end>` in the
-     ticket (section 4). If there's no such time before the deadline, give
-     up and record `deferred(reason)`.
+  3. If a guard fails, re-arm the timer 10 minutes later, until `--deadline`.
+     The deadline is the end of this host's own sub-window (section 4), so a
+     deferral never leaves it. Past the deadline, give up and record `deferred(reason)`.
   4. Write `expected_profile` (from `readlink -f /nix/var/nix/profiles/system`) into the ticket on `/var/lib`, so it survives the reboot.
   5. `systemctl reboot`.
 - `fleet-maint-postboot.service`: a oneshot that runs after `network-online.target` and `netbird.service`.
@@ -410,16 +409,23 @@ and VictoriaMetrics on `:8428`, uses the reboot key) runs from the sweep or a `.
    inside a ring, hosts sharing a peer edge or flagged mutually exclusive get
    separate slots (tourmaline vs nas-sdg as routing peers, nas-sct vs
    nas-sdg as IPA hosts). nas-sdg always gets the last slot.
-   - **Exclusion holds through recovery, not just through the slot.** For
-     each exclusion pair, a host's ticket carries
-     `--blackout <peer slot> → <peer slot + 30 min>` for its peer's slot, so
-     neither its first fire nor any deferral re-arm can land while the peer
-     is going down or coming back.
-   - The peer probe adds a second check at fire time: the peer must answer
-     *and* report uptime ≥ 10 min, so a peer still mid-boot doesn't count as healthy.
-   - Together these replace "both hosts passed their probes, then both
-     went down" with a schedule in which the two fire windows can't overlap.
-4. Create one Alertmanager silence per host (`instance=<host>`, slot → **deadline + 30 min**).
+   - **Exclusion peers get disjoint sub-windows.** Hosts in an exclusion
+     pair (nas-sct/nas-sdg, tourmaline/nas-sdg) each get their own
+     `[slot, deadline]` interval. The intervals don't overlap and are at
+     least 5 minutes apart, for example nas-sct 03:30–03:50 and nas-sdg 03:55–04:15.
+     - The ticket's `--deadline` is the end of the host's sub-window, and
+       every deferral stays inside it, so two peers' possible fire times
+       can't come within 5 minutes of each other however both of them defer.
+     - Time separation alone isn't enough, so the fire-time peer probe
+       requires the peer to answer *and* report uptime ≥ 10 min. A peer
+       that went down shortly before is unreachable or freshly booted, so
+       this host defers rather than joining it.
+   - Separation plus the uptime probe replaces "both hosts passed their
+     probes, then both went down" without a distributed lock. The cost is
+     less room to defer: about two retries per sub-window. A host that
+     can't fit skips to the next window, and `RebootOverdue` catches a
+     host that keeps skipping.
+4. Create one Alertmanager silence per host (`instance=<host>`, slot → **deadline + 30 min**, where deadline is the host's sub-window end).
    Suppression runs until the latest time the ticket may still fire, plus
    recovery, not until the original slot plus recovery: guards can defer the
    reboot anywhere up to `--deadline`. That over-silences a host that goes on
@@ -438,7 +444,7 @@ and VictoriaMetrics on `:8428`, uses the reboot key) runs from the sweep or a `.
    on every sender that pushes into it (section 9).
 6. `ssh … sudo fleet-maint schedule --at <slot> --ticket <run-id> --if-needed --deadline <window end>`
    (`--if-needed --max-uptime <maint.max_uptime>` always, unless the command said `force`;
-   plus `--peer …` and `--blackout …` from steps 2–3) on each host.
+   plus `--peer …` from step 3, and `--deadline` = the host's sub-window end) on each host.
 7. Exit. Nothing keeps running.
 
 After that, each host enforces ordering for itself at fire time. nas-sdg
@@ -794,7 +800,7 @@ than expected.
 2. Workflows never wait on a host they reboot. Hosts verify themselves after boot.
 3. Only one IPA replica host, and only one netbird routing peer, is down at a time. This is enforced in three ways:
    - a serialized planner that plans around tickets already armed
-   - blackout windows that cover a peer's slot through its recovery, including deferrals
+   - disjoint per-host sub-windows that bound every deferral, at least 5 minutes apart
    - fire-time peer probes that require the peer to be up for at least 10 min
 4. nas-sdg is always last, and only after nas-sct (and ipa-sct) answer.
 5. A guard failure defers; it never forces. Past the deadline, the reboot is skipped and reported.
