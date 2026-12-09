@@ -1,8 +1,12 @@
 # Fleet Maintenance: Reboots, Patching, Hands-off Deploy — Design
 
 > **Where this lives, and paths.** This is the cross-repo design, kept in
-> home-iac as the fleet-ops repo. Each repo's implementation plan lives in
-> that repo and links back here.
+> home-iac as the fleet-ops repo. home-iac is the **private** instance repo
+> under the public/private split
+> (`2026-12-09-public-private-split-design.md`). The reusable roles it adds go
+> to the public `homelab-iac` collection, and a generic version of this design
+> is published there later. Each repo's implementation plan lives in that repo
+> and links back here.
 > - Unqualified paths (`modules/…`, `hosts/…`, `scripts/…`,
 >   `.github/workflows/deploy.yml`, `flake.nix`) are in **nix-personal**.
 > - `ansible/…` paths are in **home-iac**.
