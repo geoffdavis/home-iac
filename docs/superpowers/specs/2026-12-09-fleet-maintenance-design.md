@@ -419,7 +419,13 @@ and VictoriaMetrics on `:8428`, uses the reboot key) runs from the sweep or a `.
      *and* report uptime ≥ 10 min, so a peer still mid-boot doesn't count as healthy.
    - Together these replace "both hosts passed their probes, then both
      went down" with a schedule in which the two fire windows can't overlap.
-4. Create one Alertmanager silence per host (`instance=<host>`, slot → slot+30 min).
+4. Create one Alertmanager silence per host (`instance=<host>`, slot → **deadline + 30 min**).
+   Suppression runs until the latest time the ticket may still fire, plus
+   recovery, not until the original slot plus recovery: guards can defer the
+   reboot anywhere up to `--deadline`. That over-silences a host that goes on
+   time, by up to the rest of its window. It's acceptable because the
+   healthchecks.io dead-man below is never silenced, so a host that really
+   doesn't come back still alarms off-host.
    This happens from the planner, which runs next to Alertmanager on nas-sdg,
    so hosts need no Alertmanager access. Silences persist across nas-sdg's own reboot.
    **The healthchecks.io dead-man is never paused for a planned reboot.**
@@ -428,7 +434,7 @@ and VictoriaMetrics on `:8428`, uses the reboot key) runs from the sweep or a `.
    `modules/monitoring.nix`) already rides out a normal reboot. Any host
    whose normal reboot takes longer gets a longer grace on its check,
    permanently, rather than a pause.
-5. For each NAS host in the plan, `ssh fleet-maint@<sender> mark <host> --until <slot + 45 min>`
+5. For each NAS host in the plan, `ssh fleet-maint@<sender> mark <host> --until <deadline + 45 min>`
    on every sender that pushes into it (section 9).
 6. `ssh … sudo fleet-maint schedule --at <slot> --ticket <run-id> --if-needed --deadline <window end>`
    (`--if-needed --max-uptime <maint.max_uptime>` always, unless the command said `force`;
@@ -616,7 +622,10 @@ replication recovers when a box bounces mid-sync. Findings from reading the code
      an expiry (`until=<epoch>`), and the wrapper ignores expired markers.
      The planner writes one, at schedule time, through the reboot key's
      bounded `mark` operation (section 1), on every sender that pushes
-     *into* the host being rebooted, covering slot → slot+45 min. It's
+     *into* the host being rebooted, covering slot → **deadline + 45 min**.
+     That's the latest time a deferred ticket may still fire, plus recovery.
+     It covers the outage wherever deferral moves it, and it still clears
+     itself. It's
      self-clearing, so nothing has to run after the reboot.
    - `nas-maintenance.sh` keeps writing open-ended markers for shipping/long outages.
 2. **The boot-time catch-up can race the overlay.**
