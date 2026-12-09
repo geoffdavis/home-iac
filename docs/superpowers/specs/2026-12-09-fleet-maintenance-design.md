@@ -316,16 +316,20 @@ keeps working and goes through the same reusable workflow with one host.
      - **offline**: no answer and no way to wake it
      - **busy**: a guard fails, e.g. a printer is printing
      - **no build**: Hydra has nothing for this SHA. This refuses the whole deploy, same as today.
-2. **lock**: take every *changed* host's lock through `enforce-branch-lock.sh` before
-   doing anything. If any is held by another branch, refuse and name the conflicts.
+2. **lock**: take every *changed* **and wakeable** host's lock through
+   `enforce-branch-lock.sh` before doing anything. A wakeable host's profile
+   can't be read until it's on, so it is locked as if it changed. If any is held by another branch, refuse and name the conflicts.
 3. **rings**: jobs `ring-0` → `ring-1` → `ring-2` → `ring-3`, each a matrix
-   over that ring's changed hosts. Each ring `needs` the previous one, with
+   over that ring's changed and wakeable hosts. Each ring `needs` the previous one, with
    `fail-fast: true`. Each matrix leg calls `deploy-host.yml` (the
    existing per-host steps extracted into a `workflow_call` workflow).
    The first failure stops later rings. Already-deployed hosts are left as
    they are, because rollback happens per host via magicRollback.
    A **wakeable** host's leg wraps the deploy in a power-on lease
-   (section 3a): wake → deploy → release.
+   (section 3a): wake → `fleet-maint status` → deploy only if its profile
+   differs from the closure, otherwise report `unchanged (woken)` → release.
+   An `away` result from the wake ends the leg as `away`, not as a failure,
+   and releases the lock.
 4. **summary**: a single PR comment. Its table lists host, result
    (switched/unchanged/woken+switched/away/offline/busy/failed) and whether a reboot is pending.
    Hosts that are now `reboot_needed` read "queued for next window
