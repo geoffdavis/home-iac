@@ -224,12 +224,27 @@ until the dashboards and alerts have moved, then it goes.
   - **darwin (windansea):** launchd has no `LoadCredential`. Workflows that need
     a runner credential target Linux labels. A darwin equivalent is out of
     scope until something needs it.
+  - **Private repos only.** A runner credential reaches *every* job on that
+    repo's runners, whatever triggered it. Unlike a GitHub Actions secret,
+    it isn't withheld from fork PRs.
+    - That's fine for the private, single-committer fleet repos.
+    - It's never acceptable for a **public** repo: nix-common is public and
+      has runners on nas-sdg.
+    - The module **asserts** that `credentials.<repo>` names only repos listed
+      in a `my.ghRunners.privateRepos` set, so a public repo can't be given
+      one by accident.
   - **What stays a GitHub Actions secret:** what GitHub-hosted runners or
-    bootstrapping need (`BOT_PAT`, `CLAUDE_CODE_OAUTH_TOKEN`, `TFE_TOKEN`,
-    `OP_CONNECT_TOKEN`), and `NIX_APPLE_FIRMWARE_DEPLOY_KEY`, which windansea's
-    darwin runner may also need.
-  - Moving the existing runner-only secrets (`CI_RUNNER_SSH_KEY`,
-    `CACHE_PUSH_SSH_KEY`) onto this rule is a separate follow-up, not part of this design.
+    bootstrapping need: `BOT_PAT`, `CLAUDE_CODE_OAUTH_TOKEN`, `TFE_TOKEN`,
+    `OP_CONNECT_TOKEN`.
+  - Moving the existing runner-only secrets onto this rule is a separate
+    follow-up, not part of this design: `CI_RUNNER_SSH_KEY`,
+    `CACHE_PUSH_SSH_KEY`, and `NIX_APPLE_FIRMWARE_DEPLOY_KEY`.
+    - The firmware key's only user is `build-birdrock.yml`, on Linux runners
+      (pinned to nas-sdg today); windansea's darwin build doesn't reference that input.
+    - As a runner credential it would be on every Linux runner serving
+      nix-personal, which also lets `build-birdrock` drop its nas-sdg pin.
+    - It stays fork-safe only because nix-personal is private. The
+      workflow's own fork-PR skip remains as a second guard.
 - **Where the verifier runs is a label, not a credential.** The verify key
   lands on nas-sdg too, because nas-sdg serves home-iac. Verifying nas-sdg
   must not run *on* nas-sdg, and GitHub labels can't say "not nas-sdg", so
