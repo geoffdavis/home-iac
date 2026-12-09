@@ -57,16 +57,26 @@ sops-nix (nix-personal) or GitHub Actions secrets, as today.
   `github.event.pull_request.head.repo.full_name == github.repository`,
   and `ci.yml` doesn't.
 
-**Fix**, one small nix-common PR plus two settings:
-1. Add the same head-repo guard to every self-hosted job in nix-common that a
-   `pull_request` can trigger. Fork PRs get the GitHub-hosted lint job only.
-2. Set the fork-PR approval policy to **`all_external_contributors`** on every
-   public repo (nix-common, home-iac until it goes private, homelab-iac,
-   esphome-config, geoffdavis-website, home-assistant,
-   NoLongerEvil-HomeAssistant).
+**Done 2026-12-09:**
+1. geoffdavis/nix-common#300 (`27f4d01`) gates `lint`, `flake-check` and
+   `module-contract` on the PR head being in the repo. All three are
+   self-hosted, so fork PRs now get no CI. A skipped required check counts as
+   passing, so to test a fork PR, push its head to a branch in the repo first.
+2. The fork-PR approval policy is **`all_external_contributors`** on every
+   public source repo with workflows: nix-common, home-iac, geoffdavis-website,
+   esphome-config, t2-touchid-nix, opendeck-teams-for-linux and
+   omnifocus-claude-extension. No public fork has runners registered.
+   This setting is the real guard: `pull_request` runs the PR's own copy of
+   the workflow, so a fork PR could otherwise edit the guard away.
 3. Rule going forward: a public repo's self-hosted jobs run only on `push`,
    `schedule`, `workflow_dispatch` or same-repo PRs. homelab-iac uses
-   GitHub-hosted runners only.
+   GitHub-hosted runners only, and gets the approval policy when it's created.
+
+**Still open:** geoffdavis-website (public) has five self-hosted runners
+registered (`modules/nas/gh-runners.nix`), but all its workflows now run on
+`ubuntu-latest`. Registered runners on a public repo are reachable by any
+approved PR that edits a workflow. Drop the registrations unless the planned
+buildctl cutover needs them, and in that case gate those jobs to `push`.
 
 ## Step 1: make `home-iac` private
 
@@ -191,7 +201,7 @@ over history):
 
 | Step | Repo(s) | Who | Notes |
 |---|---|---|---|
-| 0 | nix-common + repo settings | PR by Claude; settings change by the user, or by Claude with OK | fork guard on self-hosted PR jobs; `all_external_contributors` everywhere public |
+| 0 | nix-common + repo settings | **done** (nix-common#300, settings 2026-12-09) | fork guard on self-hosted PR jobs; `all_external_contributors` everywhere public |
 | 1 | home-iac | the user (visibility) | gitleaks history scan before and after |
 | 2 | homelab-iac (new) | creating the repo needs the user's OK; scaffold by Claude | GitHub-hosted CI, gitleaks guard |
 | 3–4 | homelab-iac, home-iac | Claude, PR pairs | one role (or small group) per PR pair; `--check --diff` must be empty |
@@ -199,9 +209,9 @@ over history):
 
 ## Open questions
 
-1. **nix-common's self-hosted CI.** After the step 0 guard, fork PRs get only
-   GitHub-hosted lint. Is that enough, or should nix-common's PR CI move to
-   GitHub-hosted runners entirely? That's slower (no fleet cache) but takes the
+1. **nix-common's self-hosted CI.** After the step 0 guard, fork PRs get no
+   CI at all (lint is self-hosted too). Is that enough, or should nix-common's
+   PR CI move to GitHub-hosted runners entirely? That's slower (no fleet cache) but takes the
    public repo off the fleet's runners.
 2. **esphome-config** might need the same split as home-iac, depending on what
    the step 5 audit finds.
