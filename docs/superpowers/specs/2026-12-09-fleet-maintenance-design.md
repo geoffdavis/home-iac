@@ -193,35 +193,53 @@ until the dashboards and alerts have moved, then it goes.
   reads it through 1Password Connect, like its other CI keys. It can't deploy
   a closure, and the deploy key can't reboot.
 - **Verify key**: a third key whose forced command allows only `status`. It
-  can't change anything. It lives **on the runner host as a sops-nix secret**
-  (decided 2026-12-09), not in `nas-overlay` and not as a GitHub Actions secret:
-  - **Where:** `hosts/nas-sct/secrets/` in nix-personal, decrypted at
-    activation by nas-sct's own host key. That's encrypted in git, reviewed,
-    and deployed like the syncoid keys. The nas-sct verifier (section 4)
-    needs neither 1Password Connect nor anything else on nas-sdg.
-  - **Scoped to one repo's runners:** every runner on a host shares the
-    `github-runner-workdir` group, so a group-readable file would reach
-    every repo's jobs on nas-sct. That's the concern
-    `hosts/nas-sct/default.nix` already raises about host-level secrets.
-    Instead, only the **home-iac runner units** get
-    `LoadCredential=fleet-verify-key:<sops path>`. systemd reads the root-only
-    file and hands a private copy to that unit's `$CREDENTIALS_DIRECTORY`,
-    which the job reads.
+  can't change anything. It's a **runner credential** (next bullet) for
+  home-iac, not in `nas-overlay` and not a GitHub Actions secret, so the
+  verifier (section 4) needs neither 1Password Connect nor anything else on nas-sdg.
+- **Runner credentials: a fleet rule, not a per-host one** (decided 2026-12-09).
+  A secret used only by self-hosted runners lives in sops-nix, declared
+  once per repo, and lands on **every runner host that serves that repo**.
+  - Runners run on several hosts: nas-sdg (9 repos, including home-iac),
+    nas-sct (the module's default 6), nas-cin (default list, offline), and
+    windansea (darwin, launchd).
+  - **Declared in the module:** `my.ghRunners.credentials.<repo>.<name>`
+    (nix-personal `modules/nas/gh-runners.nix`), read from a fleet-shared
+    `secrets/gh-runners.yaml` encrypted to every Linux runner host's age key.
+    The module adds `LoadCredential=<name>:<sops path>` to that repo's
+    runner units on each host whose `my.ghRunners.repos` includes it.
+    Adding a runner host, or a repo to a host, brings the credentials along,
+    so nothing is provisioned per host by hand.
+  - **Scoped to one repo:** all runners on a host share the
+    `github-runner-workdir` group, so a group-readable file would reach every
+    repo's jobs on that host. That's the concern `hosts/nas-sct/default.nix`
+    already raises about host secrets. `LoadCredential=` gives only that
+    repo's units a private copy in `$CREDENTIALS_DIRECTORY`, and the root-only
+    sops file stays root-only.
     - **To verify in P1:** that the runner passes `CREDENTIALS_DIRECTORY` through to job steps.
     - **Fallback** if it doesn't: an `ExecStartPre` copy into the unit's own `RuntimeDirectory`.
-  - **Prerequisite:** nas-sct gets a home-iac runner (`my.ghRunners.repos`
-    adds `"home-iac"`; nas-sct uses the module default today, which lacks
-    it), labelled `nas-sct`. It reaches `nas-sdg.netbird.cloud:22` under the
-    same netbird policy the reverse syncoid push already uses.
-- **General rule this sets:** a secret used only by self-hosted runners lives
-  on the runner host via sops-nix, scoped with `LoadCredential=` to the
-  runner units of the repo that needs it. GitHub Actions secrets stay only
-  for what GitHub-hosted runners or bootstrapping need: `BOT_PAT`,
-  `CLAUDE_CODE_OAUTH_TOKEN`, `TFE_TOKEN`, `OP_CONNECT_TOKEN`.
+  - **Workflows don't pin to a host to get a credential.** Every host that can
+    pick up the job has it. This removes the objection nas-sct's config
+    raises for host-level keys (only the hosts that happen to have one can
+    run the job).
+  - **darwin (windansea):** launchd has no `LoadCredential`. Workflows that need
+    a runner credential target Linux labels. A darwin equivalent is out of
+    scope until something needs it.
+  - **What stays a GitHub Actions secret:** what GitHub-hosted runners or
+    bootstrapping need (`BOT_PAT`, `CLAUDE_CODE_OAUTH_TOKEN`, `TFE_TOKEN`,
+    `OP_CONNECT_TOKEN`), and `NIX_APPLE_FIRMWARE_DEPLOY_KEY`, which windansea's
+    darwin runner may also need.
   - Moving the existing runner-only secrets (`CI_RUNNER_SSH_KEY`,
-    `CACHE_PUSH_SSH_KEY`) is a separate follow-up, not part of this design.
-  - `NIX_APPLE_FIRMWARE_DEPLOY_KEY` stays a GitHub secret on purpose: it
-    must work on any runner in the pool (`hosts/nas-sct/default.nix`).
+    `CACHE_PUSH_SSH_KEY`) onto this rule is a separate follow-up, not part of this design.
+- **Where the verifier runs is a label, not a credential.** The verify key
+  lands on nas-sdg too, because nas-sdg serves home-iac. Verifying nas-sdg
+  must not run *on* nas-sdg, and GitHub labels can't say "not nas-sdg", so
+  the non-hub runner hosts (nas-sct, and nas-cin when it's back) carry an
+  extra `off-hub` label. nas-sdg's verify job uses
+  `runs-on: [self-hosted, nix, x86_64-linux, off-hub]`. Other hosts' verify
+  jobs can run anywhere.
+  - Prerequisite: nas-sct (and later nas-cin) add `"home-iac"` to
+    `my.ghRunners.repos`. They reach `nas-sdg.netbird.cloud:22` under the same
+    netbird policy the reverse syncoid push uses.
 - Neither account gets raw `reboot`/`systemctl`. The guards run as root
   inside `fire`, not on the caller's say-so.
 
@@ -503,9 +521,9 @@ nas-sdg's own failed boot. Two independent paths:
 1. **The healthchecks.io dead-man** (above): an external service that alarms
    within about 20 minutes of the last ping, with no dependency on nas-sdg's
    runners, metrics or postboot code.
-2. **`reboot-verify` for nas-sdg runs on a nas-sct runner** (label `nas-sct`)
-   and checks over ssh (`fleet-maint status` through the status-only verify
-   key, a sops-nix secret on nas-sct scoped to its home-iac runner units;
+2. **`reboot-verify` for nas-sdg runs on a non-hub runner** (label `off-hub`:
+   nas-sct, or nas-cin when it's back). It checks over ssh (`fleet-maint status`
+   through the status-only verify key, a home-iac runner credential;
    section 1), not through VictoriaMetrics.
    Nothing in that path touches nas-sdg: no Connect, no metrics, no runner. It reports to the Maintenance issue, which is
    on GitHub, not on nas-sdg.
@@ -862,7 +880,7 @@ Each phase is one PR per repo it touches. Phases land in order.
 | Phase | Repos | Delivers | Behaviour change |
 |---|---|---|---|
 | **P0 foundations** | home-iac, nix-common, nix-personal | NetBox `fleet-maint` tag + `maint` config contexts (`netbox-maint-schema.yml`, wired into `ansible-reconcile`); per-host `local_context_data` filled in via the UI; `my.maintenance` (status, metrics, guards); `.#deployNodes` + NetBox join replacing `DEPLOY_HOSTS`; drift report; Grafana dashboard | none |
-| **P1 reboot pipeline** | nix-common, nix-personal, home-iac | `schedule`/`fire`/`cancel`/`remote`/postboot and the `fleet-maint` forced-command account; the status-only verify key as a sops secret on nas-sct + a `home-iac` runner there with `LoadCredential=`; ci-runner `status` sudo rule; home-iac planner and verify workflows; the Maintenance issue with `.reboot`/`.hold`; manual only. **Plus** the syncoid-push fixes (expiring markers, wait-for-target) and the `replication-interrupt` drill, the gate for NAS `window` policy (section 9) | reboots possible on command |
+| **P1 reboot pipeline** | nix-common, nix-personal, home-iac | `schedule`/`fire`/`cancel`/`remote`/postboot and the `fleet-maint` forced-command account; `my.ghRunners.credentials` (fleet-shared sops file → `LoadCredential=` on the owning repo's runner units on every host) with the status-only verify key as its first entry; `home-iac` runners on nas-sct (and later nas-cin) plus the `off-hub` label; ci-runner `status` sudo rule; home-iac planner and verify workflows; the Maintenance issue with `.reboot`/`.hold`; manual only. **Plus** the syncoid-push fixes (expiring markers, wait-for-target) and the `replication-interrupt` drill, the gate for NAS `window` policy (section 9) | reboots possible on command |
 | **P2 bare `.deploy`** | nix-personal, homeassistant_config | plan/lock/rings fan-out, `deploy-host.yml` extraction, summary comment; `script.printer_maintenance_power_on` + `fleet-ci` HA user for the printer power-on lease | `.deploy` works without a host, and wakes powered-off printers |
 | **P3 sweep** | home-iac, nix-personal | nightly sweep (planning on Tue/Sat) and digest in home-iac; `RebootOverdue` replacing `RebootPending` in nix-personal's alerting | kernels get booted unattended, twice weekly |
 | **P4 non-nix + cluster** | home-iac, pi-talos-home-ops, nix-common (darwin reporter) | Raspbian Pis into home-iac (`apt_metrics`, `apt_autopatch`, inventory role), IPA/HA/UniFi/JetKVM reporting, `.patch`, kured, workstation nudges | one view of the whole fleet |
