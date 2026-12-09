@@ -140,7 +140,9 @@ capability-gating rule:
   1. If `--if-needed` was set and the reboot is no longer needed, stop.
   2. Run the built-in guards, then the declared `guards`, then probe the `peers`.
   3. If a guard fails, re-arm the timer 20 minutes later, until `--deadline`.
-     Then give up and record `deferred(reason)`.
+     The new time must fall outside every `--blackout <start>-<end>` in the
+     ticket (section 4). If there's no such time before the deadline, give
+     up and record `deferred(reason)`.
   4. Write `expected_profile` (from `readlink -f /nix/var/nix/profiles/system`) into the ticket on `/var/lib`, so it survives the reboot.
   5. `systemctl reboot`.
 - `fleet-maint-postboot.service`: a oneshot that runs after `network-online.target` and `netbird.service`.
@@ -175,8 +177,14 @@ until the dashboards and alerts have moved, then it goes.
   can read profiles. It can't schedule reboots.
 - **Reboot key**: a new `fleet-maint` account, created by the module, whose
   `authorized_keys` entry uses `command="sudo /run/current-system/sw/bin/fleet-maint remote",restrict`.
-  `remote` reads `SSH_ORIGINAL_COMMAND` and allows only `status`, `schedule`
-  and `cancel`. The private key lives in the `nas-overlay` vault and home-iac
+  `remote` reads `SSH_ORIGINAL_COMMAND` and allows only `status`, `schedule`,
+  `cancel` and `mark`.
+  - `mark <host> --until <epoch>` writes `/var/lib/fleet-maintenance/<host>`, the
+    syncoid-push pause marker (section 9), with an expiry.
+  - It's bounded: `<host>` must match `^[a-z0-9-]+$` and be one of this host's
+    own push targets, and `--until` may be at most 6 h ahead.
+  - It can only delay replication toward one target for a few hours. It
+    can't run anything. The private key lives in the `nas-overlay` vault and home-iac
   reads it through 1Password Connect, like its other CI keys. It can't deploy
   a closure, and the deploy key can't reboot.
 - Neither account gets raw `reboot`/`systemctl`. The guards run as root
@@ -388,19 +396,44 @@ and VictoriaMetrics on `:8428`, uses the reboot key) runs from the sweep or a `.
    rather than after a power cut. An explicit `.reboot` can only *move* a
    needed reboot earlier; it doesn't add an unneeded one (`force` is the
    escape hatch). Skip hosts on hold.
-2. Assign slots inside each host's window by ring. **Urgent mode**
+2. **Read every outstanding ticket first.** Planner runs are serialized by
+   a GitHub Actions `concurrency: fleet-reboot-plan` group: queued, never
+   cancelled. Each run calls `fleet-maint status` on every candidate *and*
+   on every host in its exclusion groups, and treats tickets already armed
+   as fixed slots. A later `.reboot nas-sdg now` therefore sees that
+   nas-sct is already armed for 03:20 and plans around it. Urgent commands
+   go through the same group, so two near-simultaneous commands are
+   planned one after the other, never independently.
+3. Assign slots inside each host's window by ring. **Urgent mode**
    (`.reboot … now`) uses the same slot logic, but the "window" starts at
    now + 2 min and the deadline is now + 2 h. Rings are 15 minutes apart;
    inside a ring, hosts sharing a peer edge or flagged mutually exclusive get
    separate slots (tourmaline vs nas-sdg as routing peers, nas-sct vs
    nas-sdg as IPA hosts). nas-sdg always gets the last slot.
-3. Create one Alertmanager silence per host (`instance=<host>`, slot → slot+30 min).
+   - **Exclusion holds through recovery, not just through the slot.** For
+     each exclusion pair, a host's ticket carries
+     `--blackout <peer slot> → <peer slot + 30 min>` for its peer's slot, so
+     neither its first fire nor any deferral re-arm can land while the peer
+     is going down or coming back.
+   - The peer probe adds a second check at fire time: the peer must answer
+     *and* report uptime ≥ 10 min, so a peer still mid-boot doesn't count as healthy.
+   - Together these replace "both hosts passed their probes, then both
+     went down" with a schedule in which the two fire windows can't overlap.
+4. Create one Alertmanager silence per host (`instance=<host>`, slot → slot+30 min).
    This happens from the planner, which runs next to Alertmanager on nas-sdg,
    so hosts need no Alertmanager access. Silences persist across nas-sdg's own reboot.
-4. `ssh … sudo fleet-maint schedule --at <slot> --ticket <run-id> --if-needed --deadline <window end>`
-   (`--if-needed --max-uptime <maint.max_uptime>` always, unless the command said `force`)
-   on each host.
-5. Exit. Nothing keeps running.
+   **The healthchecks.io dead-man is never paused for a planned reboot.**
+   A healthchecks.io pause only lifts at the next ping, so a host that never
+   comes back would stay silent. Its grace (period 5 min, grace 13 min,
+   `modules/monitoring.nix`) already rides out a normal reboot. Any host
+   whose normal reboot takes longer gets a longer grace on its check,
+   permanently, rather than a pause.
+5. For each NAS host in the plan, `ssh fleet-maint@<sender> mark <host> --until <slot + 45 min>`
+   on every sender that pushes into it (section 9).
+6. `ssh … sudo fleet-maint schedule --at <slot> --ticket <run-id> --if-needed --deadline <window end>`
+   (`--if-needed --max-uptime <maint.max_uptime>` always, unless the command said `force`;
+   plus `--peer …` and `--blackout …` from steps 2–3) on each host.
+7. Exit. Nothing keeps running.
 
 After that, each host enforces ordering for itself at fire time. nas-sdg
 won't go until nas-sct and `ipa-sct` answer. nas-sct won't go while
@@ -410,9 +443,21 @@ order.
 **Verification** runs on its own. home-iac `reboot-verify.yml` runs on a cron at
 each window's end, on any runner. It reads `fleet_reboot_last_result`,
 `fleet_reboot_deferred` and `up` from VictoriaMetrics, updates the
-Maintenance issue, and sends the digest. If nas-sdg itself is the problem,
-the verify job sits queued, and the host-side postboot Pushover is the
-alarm that still fires.
+Maintenance issue, and sends the digest.
+
+**If nas-sdg doesn't come back, the alarm comes from off the host.** Both the
+postboot push and VictoriaMetrics live on nas-sdg, so neither can report
+nas-sdg's own failed boot. Two independent paths:
+1. **The healthchecks.io dead-man** (above): an external service that alarms
+   within about 20 minutes of the last ping, with no dependency on nas-sdg's
+   runners, metrics or postboot code.
+2. **`reboot-verify` for nas-sdg runs on a nas-sct runner** (label `nas-sct`)
+   and checks over ssh (`fleet-maint status` through the reboot key), not
+   through VictoriaMetrics. It reports to the Maintenance issue, which is
+   on GitHub, not on nas-sdg.
+
+The host-side postboot push stays for the failures it *can* see: wrong
+generation, failed units, netbird not connecting.
 
 **Holds:** `.hold <host> <duration>` writes a hold into `.github/fleet-holds.json`
 on a `fleet-state` branch (the same pattern as the lock branches). The
@@ -569,7 +614,8 @@ replication recovers when a box bounces mid-sync. Findings from reading the code
      - the :05 run landing while a target is down
    - **Fix:** the existing `/var/lib/fleet-maintenance/<host>` marker gains
      an expiry (`until=<epoch>`), and the wrapper ignores expired markers.
-     The planner writes one, at schedule time, on every sender that pushes
+     The planner writes one, at schedule time, through the reboot key's
+     bounded `mark` operation (section 1), on every sender that pushes
      *into* the host being rebooted, covering slot → slot+45 min. It's
      self-clearing, so nothing has to run after the reboot.
    - `nas-maintenance.sh` keeps writing open-ended markers for shipping/long outages.
@@ -737,7 +783,10 @@ than expected.
 
 1. A deploy never reboots. A reboot never deploys. They share a guard library, not a pipeline.
 2. Workflows never wait on a host they reboot. Hosts verify themselves after boot.
-3. Only one IPA replica host, and only one netbird routing peer, is down at a time. This is enforced twice: by the planner's slots and by the host's peer probes at fire time.
+3. Only one IPA replica host, and only one netbird routing peer, is down at a time. This is enforced in three ways:
+   - a serialized planner that plans around tickets already armed
+   - blackout windows that cover a peer's slot through its recovery, including deferrals
+   - fire-time peer probes that require the peer to be up for at least 10 min
 4. nas-sdg is always last, and only after nas-sct (and ipa-sct) answer.
 5. A guard failure defers; it never forces. Past the deadline, the reboot is skipped and reported.
 6. Postboot checks that the *expected* generation booted. This is the regression check for the 2026-09-14 incident.
