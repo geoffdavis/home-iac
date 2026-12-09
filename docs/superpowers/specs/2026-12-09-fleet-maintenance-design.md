@@ -177,15 +177,27 @@ until the dashboards and alerts have moved, then it goes.
 - **Reboot key**: a new `fleet-maint` account, created by the module, whose
   `authorized_keys` entry uses `command="sudo /run/current-system/sw/bin/fleet-maint remote",restrict`.
   `remote` reads `SSH_ORIGINAL_COMMAND` and allows only `status`, `schedule`,
-  `cancel` and `mark`.
-  - `mark <host> --until <epoch>` writes `/var/lib/fleet-maintenance/<host>`, the
-    syncoid-push pause marker (section 9), with an expiry.
-  - It's bounded: `<host>` must match `^[a-z0-9-]+$` and be one of this host's
-    own push targets, and `--until` may be at most 6 h ahead.
-  - It can only delay replication toward one target for a few hours. It
-    can't run anything. The private key lives in the `nas-overlay` vault and home-iac
+  `cancel`, `mark` and `unmark`.
+  - `mark <host> --from <epoch> --until <epoch> --ticket <id>` writes
+    `/var/lib/fleet-maintenance/<host>`, the syncoid-push pause marker
+    (section 9). The wrapper honours it only between `from` and `until`.
+  - It's bounded: `<host>` must match `^[a-z0-9-]+$` and be one of this
+    host's own push targets; `until − from` is at most 6 h; and `from` is
+    at most 7 days ahead.
+  - That lets `.reboot nas-sdg` queue a marker for a window days away
+    without pausing replication in the meantime.
+  - `unmark <host> --ticket <id>` removes a marker carrying that ticket id.
+    `.reboot cancel` uses it.
+  - The worst it can do is delay replication toward one target for at most
+    6 hours. It can't run anything. The private key lives in the `nas-overlay` vault and home-iac
   reads it through 1Password Connect, like its other CI keys. It can't deploy
   a closure, and the deploy key can't reboot.
+- **Verify key**: a third key whose forced command allows only `status`. It
+  is stored as a **GitHub Actions secret** in home-iac
+  (`FLEET_VERIFY_SSH_KEY`), not in `nas-overlay`, so the nas-sct verifier
+  (section 4) can use it without 1Password Connect. Connect runs on nas-sdg,
+  and the nas-sct runners can't reach it, least of all during the nas-sdg
+  outage they're meant to diagnose. It can't change anything.
 - Neither account gets raw `reboot`/`systemctl`. The guards run as root
   inside `fire`, not on the caller's say-so.
 
@@ -440,7 +452,7 @@ and VictoriaMetrics on `:8428`, uses the reboot key) runs from the sweep or a `.
    `modules/monitoring.nix`) already rides out a normal reboot. Any host
    whose normal reboot takes longer gets a longer grace on its check,
    permanently, rather than a pause.
-5. For each NAS host in the plan, `ssh fleet-maint@<sender> mark <host> --until <deadline + 45 min>`
+5. For each NAS host in the plan, `ssh fleet-maint@<sender> mark <host> --from <slot> --until <deadline + 45 min> --ticket <id>`
    on every sender that pushes into it (section 9).
 6. `ssh … sudo fleet-maint schedule --at <slot> --ticket <run-id> --if-needed --deadline <window end>`
    (`--if-needed --max-uptime <maint.max_uptime>` always, unless the command said `force`;
@@ -464,8 +476,9 @@ nas-sdg's own failed boot. Two independent paths:
    within about 20 minutes of the last ping, with no dependency on nas-sdg's
    runners, metrics or postboot code.
 2. **`reboot-verify` for nas-sdg runs on a nas-sct runner** (label `nas-sct`)
-   and checks over ssh (`fleet-maint status` through the reboot key), not
-   through VictoriaMetrics. It reports to the Maintenance issue, which is
+   and checks over ssh (`fleet-maint status` through the status-only verify
+   key, a GitHub Actions secret; section 1), not through VictoriaMetrics.
+   Nothing in that path touches nas-sdg: no Connect, no metrics, no runner. It reports to the Maintenance issue, which is
    on GitHub, not on nas-sdg.
 
 The host-side postboot push stays for the failures it *can* see: wrong
@@ -538,7 +551,9 @@ same commands, not a new control plane.
   - `.reboot <host>` / `.reboot`: queue for the next window. This is mostly redundant, since the sweep would pick the host up anyway, but it is useful to clear a hold or confirm.
   - Every form is `--if-needed`. Add `| force` to reboot a host whose kernel hasn't changed, e.g. a wedged service. It is rare, and it is shown as such in the digest.
   - The typical urgent-CVE flow: merge the bump PR, `.deploy` it, then `.reboot now` on the Maintenance issue. Deploy and reboot stay separate commands.
-  - `.reboot cancel <host>`, `.hold <host> 3d`, `.unhold <host>`
+  - `.reboot cancel <host>`, `.hold <host> 3d`, `.unhold <host>`.
+    Cancelling a NAS reboot also runs `unmark` on its senders and expires
+    the ticket's Alertmanager silence.
   - `.patch <target> [component]`: see section 7
   - `.sweep`: re-render now
 - **Grafana** gets a "Fleet Maintenance" dashboard, provisioned alongside the
@@ -625,7 +640,10 @@ replication recovers when a box bounces mid-sync. Findings from reading the code
      - a target that reboots mid-receive
      - the :05 run landing while a target is down
    - **Fix:** the existing `/var/lib/fleet-maintenance/<host>` marker gains
-     an expiry (`until=<epoch>`), and the wrapper ignores expired markers.
+     an active interval (`from=<epoch> until=<epoch> ticket=<id>`). The
+     wrapper honours it only inside that interval and ignores it before and
+     after. A marker without `from`/`until`, as `nas-maintenance.sh` writes,
+     stays open-ended, as today.
      The planner writes one, at schedule time, through the reboot key's
      bounded `mark` operation (section 1), on every sender that pushes
      *into* the host being rebooted, covering slot → **deadline + 45 min**.
