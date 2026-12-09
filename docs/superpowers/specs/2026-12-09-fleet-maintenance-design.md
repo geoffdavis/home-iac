@@ -653,16 +653,58 @@ depend on Renovate's defaults: nix-oceaneering and nix-viasat run bare
   - `pullImage` pins also get their nix `hash` from `nix-prefetch-docker`,
     run with the flake's own nixpkgs in the same job. That retires
     `renovate-fixup.yml`, its `BOT_PAT` push loop and the `gitIgnoredAuthors` setting.
-- **Tooling:** nvfetcher, for consistency with nix-common, which already
-  runs it weekly in `update-sources.yml`, though none of its sources are
-  container images today.
-  - It has container sources (`src.container` + `fetch.docker`) and PyPI
-    sources, which replace `scripts/update-netbox-plugins.sh --sync`.
-  - **To verify first:** that its tag selection handles home-operations'
-    4-part versions (`5.0.0.3119`), `-stable`/`-nbxyz4` suffixes and
-    digest-only pins (reolinkproxy, mineos).
-  - If it doesn't, `scripts/renovate-fixup.py` grows into a small updater
-    built on `skopeo list-tags`/`inspect` that reads a per-image policy file.
+- **Tooling: nvchecker + skopeo, not nvfetcher** (researched 2026-12-09, below).
+  `scripts/update-images.py` (replacing `scripts/renovate-fixup.py`), about 150 lines:
+  1. `images.toml` is an nvchecker config. Its extra keys (`hold`, `separate`,
+     `pin`, `release_notes`, `file`) are the policy, and nvchecker ignores keys
+     it doesn't know. nvchecker chooses each image's new tag.
+  2. `skopeo inspect` resolves the digest without downloading the image.
+  3. `nix-prefetch-docker` runs only for the one `pullImage` pin (NetBox).
+  4. The script rewrites the pin in place using the same patterns
+     `renovate.json`'s custom managers match. No module refactor is needed,
+     and there's one commit per image.
+  5. NetBox plugin wheels keep `scripts/update-netbox-plugins.sh --sync`.
+
+**nvfetcher vs skopeo: what was tested (2026-12-09)**
+- **Tag selection works.** nvchecker 2.20 is the engine nvfetcher itself
+  uses for checking. With one `include_regex` per image, it chose the
+  currently pinned tag for **19 of the 20** tag-tracked images across ghcr.io
+  and Docker Hub: 4-part home-operations versions (`5.0.0.3119`),
+  `-stable`, `-trixie`, `v`-prefixed. The run took 27 s, most of it Frigate's tag list.
+- **The 20th is a Renovate bug nvchecker catches.** netbootxyz is pinned at
+  `0.7.6-nbxyz4` (built 2025-06-19), but `0.7.6-nbxyz28` exists (built 2026-11-20).
+  Renovate's docker versioning treats a suffix as a compatibility marker
+  that must match exactly, so it never offered the 24 rebuilds in between.
+- **Digest-only pins** (reolinkproxy, mineos): nvchecker's `image:tag` mode
+  returns the image's creation time, which works as a change signal. The
+  digest has to come from elsewhere.
+  - The existing pins are the **linux/amd64 platform manifest** digest.
+    reolinkproxy's `b705fe18…` is the amd64 entry in the `latest` index
+    `c232e2b8…`.
+  - `skopeo inspect … .Digest` returns the **index** digest, even with
+    `--override-arch`. The script either pins the index on purpose (portable,
+    and podman resolves it per platform) or reads the amd64 entry from
+    `skopeo inspect --raw`. Pick one and convert all pins once.
+- **Why not nvfetcher itself:**
+  - Its only container fetcher, `fetch.docker`, runs `nix-prefetch-docker`,
+    which **downloads the whole image** to compute a nix hash. 21 of the 22
+    pins are runtime pulls by podman that need only a digest, and nvfetcher
+    has no digest-only fetcher.
+  - Its fetch cache is the shake database in `_sources/.shake`. nix-common
+    commits only `generated.{json,nix}`, so on ephemeral runners every run
+    re-prefetches every source: all ~20 images, several GB a week, partly
+    from Docker Hub under anonymous pull limits shared with the fleet's own podman pulls.
+  - `fetch.pypi` fetches sdists only, and the NetBox plugin pins are
+    content-addressed wheel URLs that can't be templated.
+  - Using nvfetcher would also mean rewriting every module to read
+    `generated.nix`, where the script edits the pins in place.
+- **Release notes need an explicit field.** The `org.opencontainers.image.source`
+  label is usable for only some images. It's right for sonarr, filebrowser
+  and rest-server; points at a packaging or base repo for jellyfin
+  (`jellyfin-packaging`), netbox (`netbox-docker`) and connect-api (a
+  chainguard base image); and is missing for frigate and postgres. So
+  `images.toml` carries `release_notes = "<url>"` where the label is wrong
+  or missing, and the label is only the fallback.
 
 **What Renovate did that the task has to rebuild**
 1. **Release notes in the PR body.** nix-personal's CLAUDE.md "Reviewing
@@ -731,4 +773,4 @@ Test plan per phase:
 6. ~~Printers.~~ Settled 2026-12-09: no scheduled reboots, because HA's idle power-off power-cycles them. Deploys wake them through an HA power-on lease (section 3a).
 7. ~~Unattended printer wakes.~~ Settled 2026-12-09: fine. The printers don't auto-home on power-on, so an unattended power-on lease (autopilot, in the window) is harmless.
 8. ~~NetBox schema management.~~ Settled 2026-12-09: schema and shared defaults in git (home-iac playbook, applied by the daily reconcile), per-host values in the NetBox UI, gaps reported by the sweep (section 2).
-9. **nvfetcher or skopeo script** for `task update:images`. Depends on whether nvfetcher's tag selection handles the 4-part, suffixed and digest-only pins (section 10).
+9. ~~nvfetcher or skopeo script.~~ Researched 2026-12-09: **nvchecker for tag selection, skopeo for digests**, `nix-prefetch-docker` only for `pullImage`. nvfetcher's selection works, but its fetch step downloads every image and its cache doesn't survive ephemeral runners (section 10). Still to choose: pin index digests or amd64 manifest digests.
