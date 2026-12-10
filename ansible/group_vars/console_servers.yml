@@ -1,0 +1,11 @@
+---
+# group_vars/console_servers.yml — connection settings for the serial
+# console servers (playbooks/console-server.yml).
+#
+# Raspberry Pi OS (Debian 13). `geoff` is the image's first user, with
+# passwordless sudo; the play needs root for apt, systemd and the IPA join.
+# Once the host is an IPA client this could move to the svc-ansible service
+# account (as ipa_replicas did for CI), but nothing runs this play on a
+# schedule yet, so the local operator account is enough.
+ansible_user: geoff
+ansible_become: true

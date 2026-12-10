@@ -1,0 +1,30 @@
+# {{ ansible_managed }}
+#
+# Shared by the SSO and break-glass servers: the port list, and one
+# websocket-proxied ttyd per console under /<name>/.
+
+root /var/www/console-server;
+
+location = / {
+    ssi on;
+    try_files /index.html =404;
+}
+
+{% for c in console_server_consoles %}
+location = /{{ c.name }} {
+    return 301 /{{ c.name }}/;
+}
+
+location /{{ c.name }}/ {
+    proxy_pass http://unix:/run/ttyd-{{ c.name }}/ttyd.sock;
+    proxy_http_version 1.1;
+    proxy_set_header Upgrade $http_upgrade;
+    proxy_set_header Connection $connection_upgrade;
+    proxy_set_header Host $host;
+    proxy_set_header X-Forwarded-For $remote_addr;
+    # a console session can sit idle for days
+    proxy_read_timeout 7d;
+    proxy_send_timeout 7d;
+}
+
+{% endfor %}

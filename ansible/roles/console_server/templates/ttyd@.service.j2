@@ -1,0 +1,33 @@
+# {{ ansible_managed }}
+#
+# One browser terminal per console: ttyd@<console>. It listens on a UNIX
+# socket that only nginx (group www-data) can reach, under /<console>/, and
+# every websocket session runs `console <console>`, attaching to conserver.
+[Unit]
+Description=Web terminal for console %i
+After=network.target conserver-server.service
+Wants=conserver-server.service
+
+[Service]
+User=console-web
+Group=www-data
+UMask=0007
+RuntimeDirectory=ttyd-%i
+RuntimeDirectoryMode=0750
+ExecStart=/usr/local/bin/ttyd \
+    --interface /run/ttyd-%i/ttyd.sock \
+    --base-path /%i \
+    --writable \
+    --check-origin \
+    --client-option titleFixed=%i \
+    --client-option disableLeaveAlert=true \
+    /usr/bin/console -M 127.0.0.1 %i
+Restart=always
+RestartSec=2
+NoNewPrivileges=true
+ProtectSystem=strict
+ProtectHome=true
+PrivateTmp=true
+
+[Install]
+WantedBy=multi-user.target

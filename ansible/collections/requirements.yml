@@ -9,7 +9,7 @@
 # ansible.posix (for the firewalld module in that same playbook) — neither
 # is used by any of the seven migrated roles, so both are intentionally
 # left out here. Re-add if/when freeipa-install.yml or freeipa-healthcheck.yml
-# migrate too.
+# migrate too. freeipa.ansible_freeipa is back for playbooks/console-server.yml.
 collections:
   - name: community.general
     # `onepassword` lookup plugin — fetches per-host secrets (UDM admin
@@ -17,6 +17,11 @@ collections:
     # time. Also provides the `timezone` module used by freeipa_rsyslog.
     # Used by every migrated role that needs credentials.
     version: ">=10.0.0,<14.0.0"
+  - name: freeipa.ansible_freeipa
+    # ipagroup / ipahbacrule / ipaservice for playbooks/console-server.yml.
+    # They run ON the console server once it is an IPA client
+    # (ipaapi_context: client), so no play has to target a replica.
+    version: ">=1.18.0,<2.0.0"
   - name: netbox.netbox
     # `nb_inventory` dynamic inventory plugin -- see ansible/netbox_inventory.yml.
     # Runs alongside inventory.yml during the cutover proving period; not

@@ -1,0 +1,55 @@
+<!doctype html>
+<!-- {{ ansible_managed }} -->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>{{ inventory_hostname }} consoles</title>
+<style>
+  :root { --bg: #f6f7f9; --fg: #1d2330; --muted: #5d6676; --card: #fff; --line: #dde1e8; --accent: #2f6fde; }
+  @media (prefers-color-scheme: dark) {
+    :root { --bg: #14171d; --fg: #e4e7ee; --muted: #9aa3b2; --card: #1c2028; --line: #2d333f; --accent: #6b9cff; }
+  }
+  body { margin: 0; font: 15px/1.45 system-ui, -apple-system, sans-serif; background: var(--bg); color: var(--fg); }
+  header { padding: 18px 24px; border-bottom: 1px solid var(--line); display: flex; justify-content: space-between; align-items: baseline; gap: 16px; flex-wrap: wrap; }
+  h1 { margin: 0; font-size: 18px; }
+  .who { color: var(--muted); font-size: 13px; }
+  main { padding: 24px; max-width: 960px; }
+  table { width: 100%; border-collapse: collapse; background: var(--card); border: 1px solid var(--line); border-radius: 8px; overflow: hidden; }
+  th, td { text-align: left; padding: 10px 14px; border-bottom: 1px solid var(--line); }
+  th { font-size: 12px; text-transform: uppercase; letter-spacing: .04em; color: var(--muted); }
+  tr:last-child td { border-bottom: 0; }
+  a { color: var(--accent); text-decoration: none; font-weight: 600; }
+  code { font: 13px ui-monospace, SFMono-Regular, Menlo, monospace; color: var(--muted); }
+  .port { font-weight: 700; }
+  p.note { color: var(--muted); font-size: 13px; margin-top: 18px; }
+</style>
+</head>
+<body>
+<header>
+  <h1>{{ inventory_hostname }} &middot; serial consoles</h1>
+  <span class="who">signed in as <!--#echo var="console_user" default="?" --></span>
+</header>
+<main>
+  <table>
+    <thead><tr><th>Port</th><th>Console</th><th>Device</th><th>SSH</th></tr></thead>
+    <tbody>
+{% for c in console_server_consoles %}
+      <tr>
+        <td class="port">{{ c.channel }}</td>
+        <td><a href="/{{ c.name }}/">{{ c.name }}</a></td>
+        <td><code>{{ c.device | basename }}</code> &middot; {{ c.baud | default(console_server_baud) }}</td>
+        <td><code>ssh -t {{ console_server_fqdn }} console {{ c.name }}</code></td>
+      </tr>
+{% endfor %}
+    </tbody>
+  </table>
+  <p class="note">
+    Every port is logged continuously to <code>/var/log/conserver/&lt;console&gt;.log</code>.
+    In a console, <code>Ctrl-E c ?</code> lists commands; <code>Ctrl-E c .</code> disconnects;
+    <code>Ctrl-E c l 0</code> sends a serial BREAK (SysRq on the Pi 5s).
+    Break-glass login (no SSO): <code>https://{{ console_server_fqdn }}:{{ console_server_breakglass_port }}/</code>.
+  </p>
+</main>
+</body>
+</html>

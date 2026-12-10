@@ -1,0 +1,47 @@
+---
+# Run on the console server itself: after the join it carries ipalib and the
+# realm config, so ipaapi_context: client works without targeting a replica.
+
+- name: Ensure the console access group exists
+  freeipa.ansible_freeipa.ipagroup:
+    ipaadmin_password: "{{ console_server_ipa_admin_password }}"
+    ipaapi_context: client
+    name: "{{ console_server_ipa_group }}"
+    description: Serial console access (console servers, web and ssh)
+  no_log: true
+
+# action: member adds without replacing, so people added later through the
+# IPA UI are not removed by the next run.
+- name: Ensure the initial members are in the console access group
+  freeipa.ansible_freeipa.ipagroup:
+    ipaadmin_password: "{{ console_server_ipa_admin_password }}"
+    ipaapi_context: client
+    name: "{{ console_server_ipa_group }}"
+    user: "{{ console_server_ipa_group_members }}"
+    action: member
+  no_log: true
+
+# Only matters if the realm's allow_all HBAC rule is disabled, but stating
+# the intended access explicitly is what keeps it working when it is.
+- name: Ensure the HBAC rule letting the group onto the console servers
+  freeipa.ansible_freeipa.ipahbacrule:
+    ipaadmin_password: "{{ console_server_ipa_admin_password }}"
+    ipaapi_context: client
+    name: allow_{{ console_server_ipa_group | replace('-', '_') }}_on_console_servers
+    description: "{{ console_server_ipa_group }} may log in to the serial console servers"
+    host: ["{{ console_server_fqdn }}"]
+    group: ["{{ console_server_ipa_group }}"]
+    hbacsvc: [sshd, login]
+  no_log: true
+
+# The HTTP service principal the TLS certificate is issued to (tls.yml).
+- name: Ensure the HTTP service principal for the web front end
+  freeipa.ansible_freeipa.ipaservice:
+    ipaadmin_password: "{{ console_server_ipa_admin_password }}"
+    ipaapi_context: client
+    name: HTTP/{{ console_server_fqdn }}
+    # IPA's service_add insists the host name resolve in DNS, and the IPA
+    # servers cannot see the UDM's mgmt zone. The record exists (DHCP on
+    # VLAN 10 registers it); IPA just can't look it up.
+    force: true
+  no_log: true

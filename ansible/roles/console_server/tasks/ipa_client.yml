@@ -1,0 +1,39 @@
+---
+# Enroll with the admin principal rather than a pre-minted OTP: minting one
+# needs a play against a replica, and the interactive operator path to the
+# replicas goes through the 1Password SSH agent. The admin password is read
+# from 1Password once per run, here, and is never logged.
+- name: Read the FreeIPA admin password from 1Password
+  ansible.builtin.set_fact:
+    console_server_ipa_admin_password: >-
+      {{ lookup('community.general.onepassword', console_server_ipa_admin_op_item,
+                field='password', vault=console_server_ipa_admin_op_vault) }}
+  delegate_to: localhost
+  become: false
+  no_log: true
+
+- name: Install the FreeIPA client
+  ansible.builtin.apt:
+    name: [freeipa-client, certmonger]
+    state: present
+    update_cache: true
+    cache_valid_time: 3600
+
+# --hostname also sets the system hostname to the FQDN. --no-ntp leaves
+# systemd-timesyncd alone. No DNS update: the host lives in the UDM's mgmt
+# zone, not in IPA's DNS. The password is on argv for the few seconds the
+# installer runs; nobody else is on this box, and no_log keeps it out of
+# Ansible's output.
+- name: Join the realm
+  ansible.builtin.command:
+    argv: >-
+      {{ ['ipa-client-install', '--unattended',
+          '--hostname=' ~ console_server_fqdn,
+          '--domain=' ~ console_server_ipa_domain,
+          '--realm=' ~ console_server_ipa_realm]
+         + (console_server_ipa_servers | map('regex_replace', '^', '--server=') | list)
+         + ['--principal=admin',
+            '--password=' ~ console_server_ipa_admin_password,
+            '--mkhomedir', '--no-ntp'] }}
+    creates: /etc/ipa/default.conf
+  no_log: true

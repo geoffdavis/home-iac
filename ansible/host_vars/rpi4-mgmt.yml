@@ -1,0 +1,22 @@
+---
+# rpi4-mgmt — serial console server for the cluster Pi 5s and torrey.
+#
+# An FT4232H (CJMCU-4232) on USB gives four UARTs, cabled to each Pi 5's
+# 3-pin debug header (ttyAMA10 on the target, 115200 8N1). The case labels
+# the headers A-D, and A-D are the chip's channels, which udev exposes as
+# interfaces if00-if03. The by-id paths below survive re-enumeration
+# (ttyUSB numbering does not), and the channel -> host mapping was read
+# from each port's login prompt on 2026-12-09, not inferred from wiring.
+console_server_consoles:
+  - name: talos-pi5-02
+    channel: A
+    device: /dev/serial/by-id/usb-FTDI_Quad_RS232-HS-if00-port0
+  - name: talos-pi5-01
+    channel: B
+    device: /dev/serial/by-id/usb-FTDI_Quad_RS232-HS-if01-port0
+  - name: talos-pi5-03
+    channel: C
+    device: /dev/serial/by-id/usb-FTDI_Quad_RS232-HS-if02-port0
+  - name: torrey
+    channel: D
+    device: /dev/serial/by-id/usb-FTDI_Quad_RS232-HS-if03-port0
