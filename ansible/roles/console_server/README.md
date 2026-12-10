@@ -58,3 +58,28 @@ See `defaults/main.yml`. The only required one is `console_server_consoles`
   BREAK (on a Pi 5, BREAK followed by a key is Magic SysRq).
 - Logs: `/var/log/conserver/<name>.log` (rotated by the package's logrotate
   rule); who used the web UI: `/var/log/nginx/console-server.log`.
+
+## Gotchas (each one bit during the first deploy)
+
+- **Debian's conserver** runs as user `conservr` (group `dialout`), not a
+  `conservr` group, so `conserver.cf` is `root:root 0644`. It refuses to
+  start without a `master` on every console (`default * { master
+  localhost; }`), and its daemon flags come from
+  `/etc/conserver/server.local`, which replaces (not extends) the
+  packaged `OPTS`: keep `-p 3109` there.
+- **`proxy_ssl_verify_depth`** defaults to 1, which fails Authelia's
+  Let's Encrypt chain; the auth subrequest then errors and every visitor is
+  sent to break-glass. The role sets 3.
+- **`Host $http_host`**, not `$host`, on the ttyd locations. ttyd's
+  `--check-origin` compares the browser's `Origin` with `Host`; `$host`
+  drops the port, so on `:8443` every websocket was refused and the page
+  showed a terminal that disconnected at once.
+- **`HTTP/<fqdn>` needs `force: true`**: IPA can't resolve the
+  `mgmt.home.geoffdavis.com` zone, so `service-add` otherwise fails with
+  "no DNS A/AAAA record".
+- **The web certificate depends on the IPA CA.** certmonger stuck in
+  `CA_UNREACHABLE` meant Dogtag on ipa-sdg was down (see
+  `freeipa_autopatch`'s README for why that happened and what restarts it
+  now).
+- The host's local `geoff` account (from the image) takes precedence over
+  the IPA `geoff` for ssh; web logins go through Authelia and use IPA.
