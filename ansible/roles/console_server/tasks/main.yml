@@ -1,0 +1,32 @@
+---
+- name: Refuse console names that are not safe in paths, unit names and URLs
+  ansible.builtin.assert:
+    that:
+      - item.name is match('^[a-z0-9][a-z0-9-]*$')
+      - item.device is match('^/dev/serial/by-(id|path)/')
+    fail_msg: >-
+      {{ item.name }}: names must be lowercase [a-z0-9-] (they become systemd
+      unit names and URL paths), and devices must be /dev/serial/by-id or
+      by-path — ttyUSBn renumbers across reboots and replugs.
+    quiet: true
+  loop: "{{ console_server_consoles }}"
+  loop_control:
+    label: "{{ item.name }}"
+
+- name: Join FreeIPA
+  ansible.builtin.import_tasks: ipa_client.yml
+
+- name: Realm objects (group, HBAC, HTTP service)
+  ansible.builtin.import_tasks: realm.yml
+
+- name: Conserver
+  ansible.builtin.import_tasks: conserver.yml
+
+- name: Ttyd
+  ansible.builtin.import_tasks: ttyd.yml
+
+- name: TLS certificate from IPA
+  ansible.builtin.import_tasks: tls.yml
+
+- name: Nginx front end
+  ansible.builtin.import_tasks: nginx.yml

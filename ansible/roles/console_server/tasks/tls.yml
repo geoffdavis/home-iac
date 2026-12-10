@@ -1,0 +1,28 @@
+---
+# Issued by the IPA CA (chained to the home root CA the Macs already trust)
+# and renewed by certmonger, which reloads nginx after each renewal.
+- name: Create the certificate directory
+  ansible.builtin.file:
+    path: /etc/ssl/console-server
+    state: directory
+    owner: root
+    group: root
+    mode: "0750"
+
+- name: Request the web certificate from IPA
+  ansible.builtin.command:
+    argv:
+      - ipa-getcert
+      - request
+      - -w
+      - -f
+      - /etc/ssl/console-server/cert.pem
+      - -k
+      - /etc/ssl/console-server/key.pem
+      - -K
+      - HTTP/{{ console_server_fqdn }}
+      - -D
+      - "{{ console_server_fqdn }}"
+      - -C
+      - systemctl reload nginx
+    creates: /etc/ssl/console-server/cert.pem

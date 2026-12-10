@@ -1,0 +1,25 @@
+---
+- name: Restart conserver
+  ansible.builtin.systemd_service:
+    name: conserver-server
+    state: restarted
+
+- name: Restart ttyd
+  ansible.builtin.systemd_service:
+    name: ttyd@{{ item.name }}
+    state: restarted
+    daemon_reload: true
+  loop: "{{ console_server_consoles }}"
+  loop_control:
+    label: "{{ item.name }}"
+
+- name: Check nginx config
+  ansible.builtin.command: nginx -t
+  changed_when: false
+  listen: Reload nginx
+
+- name: Reload nginx service
+  ansible.builtin.systemd_service:
+    name: nginx
+    state: reloaded
+  listen: Reload nginx

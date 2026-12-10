@@ -1,0 +1,47 @@
+---
+- name: Install conserver
+  ansible.builtin.apt:
+    name: [conserver-server, conserver-client]
+    state: present
+
+# The FTDI ports are group plugdev here (with a uaccess ACL for the desktop
+# session); conserver runs as conservr.
+- name: Let conserver open the serial ports
+  ansible.builtin.user:
+    name: conservr
+    groups: [plugdev, dialout]
+    append: true
+  notify: Restart conserver
+
+# The package unit reads $OPTS from server.conf and then this file, so this
+# REPLACES the package's OPTS: keep its -p 3109, which the client config
+# (/etc/conserver/console.cf) expects. Listen on loopback only: the console
+# client runs on this box (ssh in, or ttyd), never across the LAN.
+- name: Bind conserver to loopback
+  ansible.builtin.copy:
+    dest: /etc/conserver/server.local
+    content: |
+      # Managed by home-iac (roles/console_server). Loopback only; port as
+      # in the package's server.conf, which console.cf points clients at.
+      OPTS="-p 3109 -M 127.0.0.1"
+    owner: root
+    group: root
+    mode: "0644"
+  notify: Restart conserver
+
+- name: Configure the consoles
+  ansible.builtin.template:
+    src: conserver.cf.j2
+    dest: /etc/conserver/conserver.cf
+    # Debian's conservr has no group of its own (primary group dialout),
+    # and the file holds only console names and device paths.
+    owner: root
+    group: root
+    mode: "0644"
+  notify: Restart conserver
+
+- name: Run conserver
+  ansible.builtin.systemd_service:
+    name: conserver-server
+    enabled: true
+    state: started

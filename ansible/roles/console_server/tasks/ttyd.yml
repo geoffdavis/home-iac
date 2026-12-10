@@ -1,0 +1,61 @@
+---
+# Upstream's static arm64/amd64 build, pinned by version and checksum:
+# Debian 13 does not package ttyd.
+- name: Install ttyd {{ console_server_ttyd_version }}
+  ansible.builtin.get_url:
+    url: >-
+      https://github.com/tsl0922/ttyd/releases/download/{{ console_server_ttyd_version
+      }}/ttyd.{{ 'aarch64' if ansible_facts['architecture'] in ['aarch64', 'arm64'] else ansible_facts['architecture'] }}
+    dest: /usr/local/bin/ttyd
+    checksum: sha256:{{ console_server_ttyd_sha256 }}
+    owner: root
+    group: root
+    mode: "0755"
+  notify: Restart ttyd
+
+# Each browser terminal runs `console <name>` as this account. conserver
+# trusts loopback, so the account needs no password and no shell of its own.
+- name: Create the web console account
+  ansible.builtin.user:
+    name: console-web
+    system: true
+    shell: /usr/sbin/nologin
+    home: /nonexistent
+    create_home: false
+    group: www-data
+
+- name: Install the ttyd unit template
+  ansible.builtin.template:
+    src: ttyd@.service.j2
+    dest: /etc/systemd/system/ttyd@.service
+    owner: root
+    group: root
+    mode: "0644"
+  notify: Restart ttyd
+
+- name: Run one ttyd per console
+  ansible.builtin.systemd_service:
+    name: ttyd@{{ item.name }}
+    enabled: true
+    state: started
+    daemon_reload: true
+  loop: "{{ console_server_consoles }}"
+  loop_control:
+    label: "{{ item.name }}"
+
+- name: List running ttyd instances
+  ansible.builtin.command: systemctl list-units --plain --no-legend --type=service 'ttyd@*'
+  register: console_server_ttyd_units
+  changed_when: false
+
+# A console removed from host_vars would otherwise keep its ttyd running.
+- name: Stop ttyd for consoles no longer configured
+  ansible.builtin.systemd_service:
+    name: "{{ item }}"
+    enabled: false
+    state: stopped
+  loop: >-
+    {{ console_server_ttyd_units.stdout_lines | map('split') | map('first')
+       | reject('in', console_server_consoles | map(attribute='name')
+                      | map('regex_replace', '^(.*)$', 'ttyd@\1.service') | list)
+       | list }}

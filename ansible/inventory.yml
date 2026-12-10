@@ -70,6 +70,16 @@ all:
         jetkvm-cin-01:
           ansible_host: jetkvm-cin-01.netbird.cloud
 
+    # console_servers: serial console servers (playbooks/console-server.yml).
+    # rpi4-mgmt is a Raspberry Pi 4 on Raspberry Pi OS (Debian 13), on the
+    # mgmt VLAN, with an FT4232H whose four UARTs are cabled to the Pi 5
+    # debug headers. In NetBox it carries role oob-management + tag
+    # console_servers; this static entry is the run-static fallback.
+    console_servers:
+      hosts:
+        rpi4-mgmt:
+          ansible_host: rpi4-mgmt.mgmt.home.geoffdavis.com
+
     # Site groups: cross-cutting dimension orthogonal to the functional groups
     # above. Each host belongs to BOTH its functional group AND its site group;
     # site group_vars declare `site: <code>` once and playbooks reference
@@ -83,6 +93,7 @@ all:
         ipa-sdg:
         jetkvm-sdg-01:
         jetkvm-sdg-02:
+        rpi4-mgmt:
     site_sct:
       hosts:
         nas-sct:
