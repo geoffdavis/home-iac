@@ -72,11 +72,11 @@ sops-nix (nix-personal) or GitHub Actions secrets, as today.
    `schedule`, `workflow_dispatch` or same-repo PRs. homelab-iac uses
    GitHub-hosted runners only, and gets the approval policy when it's created.
 
-**Still open:** geoffdavis-website (public) has five self-hosted runners
-registered (`modules/nas/gh-runners.nix`), but all its workflows now run on
-`ubuntu-latest`. Registered runners on a public repo are reachable by any
-approved PR that edits a workflow. Drop the registrations unless the planned
-buildctl cutover needs them, and in that case gate those jobs to `push`.
+geoffdavis-website (public) also had five idle self-hosted runners left over
+from a two-day experiment with publishing on the NAS in July 2026. They were
+removed in geoffdavis/nix-personal#936, deployed to nas-sdg and nas-sct, and
+their registrations deleted, so no public repo has fleet runners except
+nix-common, plus home-iac until it goes private.
 
 ## Step 1: make `home-iac` private
 
