@@ -1,0 +1,23 @@
+---
+# Shape-only validation at role entry, same convention as the other roles.
+argument_specs:
+  main:
+    short_description: Mini PiTFT status display for the Zigbee sniffer.
+    options:
+      zigbee_sniffer_display_dir:
+        type: str
+      zigbee_sniffer_display_user:
+        type: str
+      zigbee_sniffer_display_apt_packages:
+        type: list
+        elements: str
+      zigbee_sniffer_display_pip_packages:
+        type: list
+        elements: str
+      zigbee_sniffer_display_config_txt:
+        type: str
+      zigbee_sniffer_display_config_lines:
+        type: list
+        elements: str
+      zigbee_sniffer_display_reboot_if_needed:
+        type: bool

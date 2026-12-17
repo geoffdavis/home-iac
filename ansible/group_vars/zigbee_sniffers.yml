@@ -1,0 +1,9 @@
+---
+# group_vars/zigbee_sniffers.yml — connection settings for the Zigbee
+# sniffer (playbooks/zigbee-sniffer.yml).
+#
+# Raspberry Pi OS (Debian 13). `geoff` is the image's first user, with
+# passwordless sudo, as on the console servers. ssh keys come from the
+# 1Password agent, so a run needs the operator at the keyboard.
+ansible_user: geoff
+ansible_become: true

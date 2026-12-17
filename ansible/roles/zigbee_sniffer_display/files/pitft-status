@@ -1,0 +1,140 @@
+#!/opt/pitft-status/venv/bin/python3
+"""Sniffer status on the Adafruit Mini PiTFT 1.14" (ST7789, 240x135).
+
+Shows whether capture is running and current, the Wi-Fi link, the
+wifi-watchdog's last action and the box's health. Refreshes every 5 s.
+Button A (top, GPIO23) toggles the backlight; button B (GPIO24) refreshes now.
+
+Managed by home-iac (ansible/roles/zigbee_sniffer_display); edit it there.
+"""
+
+import os
+import re
+import shutil
+import subprocess
+import time
+from pathlib import Path
+
+import board
+import digitalio
+from adafruit_rgb_display import st7789
+from PIL import Image, ImageDraw, ImageFont
+
+CAPTURE_DIR = Path("/var/lib/zigbee-capture")
+SERVICES = ("zshark", "zigbee-capture")  # radio feeder, ring-buffer writer
+STALE_S = 120  # Zigbee traffic is constant; a quiet file means trouble
+REFRESH_S = 5
+
+GREEN, AMBER, RED = (80, 220, 100), (255, 190, 0), (255, 70, 70)
+WHITE, GREY = (235, 235, 235), (150, 150, 150)
+
+
+def sh(*cmd: str) -> str:
+    try:
+        return subprocess.run(cmd, capture_output=True, text=True, timeout=4).stdout.strip()
+    except Exception:
+        return ""
+
+
+def ago(seconds: float) -> str:
+    s = int(seconds)
+    if s < 60:
+        return f"{s}s"
+    if s < 3600:
+        return f"{s // 60}m"
+    if s < 86400:
+        return f"{s // 3600}h{(s % 3600) // 60:02d}m"
+    return f"{s // 86400}d{(s % 86400) // 3600}h"
+
+
+def capture_line():
+    down = [s for s in SERVICES if sh("systemctl", "is-active", s) != "active"]
+    if down:
+        return f"Capture DOWN: {', '.join(down)}", RED
+    files = sorted(CAPTURE_DIR.glob("zigbee.pcap*"), key=lambda p: p.stat().st_mtime)
+    if not files:
+        return "Capture: no file yet", AMBER
+    newest = files[-1]
+    st = newest.stat()
+    age = time.time() - st.st_mtime
+    text = f"{newest.name[-6:]} {st.st_size / 1e6:.1f}MB  {ago(age)} ago"
+    return text, (GREEN if age < STALE_S else AMBER)
+
+
+def wifi_line():
+    link = sh("nmcli", "-t", "-f", "ACTIVE,SSID,SIGNAL", "dev", "wifi")
+    active = next((l for l in link.splitlines() if l.startswith("yes:")), "")
+    ip = re.search(r"inet (\S+)/", sh("ip", "-4", "-o", "addr", "show", "wlan0"))
+    if not active or not ip:
+        return "Wi-Fi: not connected", RED
+    _, ssid, signal = active.split(":", 2)
+    sig = int(signal or 0)
+    return f"{ssid} {sig}%  {ip.group(1)}", (GREEN if sig >= 40 else AMBER)
+
+
+def watchdog_line():
+    out = sh("journalctl", "-t", "wifi-watchdog", "-n", "1", "-o", "short-unix", "--no-pager")
+    m = re.match(r"(\d+)\.\d+ \S+ \S+: (.*)", out.splitlines()[-1] if out else "")
+    if not m:
+        return "Watchdog: quiet", GREY
+    return f"WD {ago(time.time() - int(m.group(1)))}: {m.group(2)}", GREY
+
+
+def health_line():
+    load = os.getloadavg()[0]
+    temp = int(Path("/sys/class/thermal/thermal_zone0/temp").read_text()) / 1000
+    du = shutil.disk_usage("/")
+    up = float(Path("/proc/uptime").read_text().split()[0])
+    colour = RED if temp >= 75 or du.used / du.total > 0.9 else WHITE
+    return f"ld {load:.1f}  {temp:.0f}C  disk {100 * du.used / du.total:.0f}%  up {ago(up)}", colour
+
+
+def main():
+    cs = digitalio.DigitalInOut(board.CE0)
+    dc = digitalio.DigitalInOut(board.D25)
+    disp = st7789.ST7789(
+        board.SPI(), cs=cs, dc=dc, rst=None, baudrate=24_000_000,
+        width=135, height=240, x_offset=53, y_offset=40,
+    )
+    backlight = digitalio.DigitalInOut(board.D22)
+    backlight.switch_to_output(value=True)
+    buttons = []
+    for pin in (board.D23, board.D24):
+        b = digitalio.DigitalInOut(pin)
+        b.switch_to_input(pull=digitalio.Pull.UP)
+        buttons.append(b)
+    btn_a, btn_b = buttons
+
+    width, height = 240, 135
+    image = Image.new("RGB", (width, height))
+    draw = ImageDraw.Draw(image)
+    bold = ImageFont.truetype("/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf", 16)
+    font = ImageFont.truetype("/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf", 13)
+    host = os.uname().nodename
+
+    next_draw = 0.0
+    a_was = False
+    while True:
+        a = not btn_a.value
+        if a and not a_was:
+            backlight.value = not backlight.value
+        a_was = a
+        if not btn_b.value:
+            next_draw = 0.0
+        if time.monotonic() >= next_draw:
+            draw.rectangle((0, 0, width, height), fill=(0, 0, 0))
+            draw.text((4, 2), host, font=bold, fill=WHITE)
+            draw.text((width - 4, 4), time.strftime("%H:%M"), font=font, fill=GREY, anchor="ra")
+            y = 26
+            for text, colour in (capture_line(), wifi_line(), watchdog_line(), health_line()):
+                while draw.textlength(text, font=font) > width - 8 and len(text) > 4:
+                    text = text[:-2] + "…"
+                draw.text((4, y), text, font=font, fill=colour)
+                y += 27
+            disp.image(image, 90)  # landscape, buttons on the left
+            next_draw = time.monotonic() + REFRESH_S
+        time.sleep(0.05)
+
+
+if __name__ == "__main__":
+    main()

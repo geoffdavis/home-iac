@@ -1,0 +1,79 @@
+---
+- name: Install the display's system packages
+  ansible.builtin.apt:
+    name: "{{ zigbee_sniffer_display_apt_packages }}"
+    state: present
+
+- name: Enable SPI without kernel chip selects
+  ansible.builtin.lineinfile:
+    path: "{{ zigbee_sniffer_display_config_txt }}"
+    line: "{{ item }}"
+    regexp: "^{{ item | regex_escape }}\\s*$"
+    state: present
+  loop: "{{ zigbee_sniffer_display_config_lines }}"
+  register: _zsd_config_txt
+
+- name: Create the service user
+  ansible.builtin.user:
+    name: "{{ zigbee_sniffer_display_user }}"
+    system: true
+    create_home: false
+    shell: /usr/sbin/nologin
+
+- name: Create the install directory
+  ansible.builtin.file:
+    path: "{{ zigbee_sniffer_display_dir }}"
+    state: directory
+    owner: root
+    group: root
+    mode: "0755"
+
+- name: Install the display libraries in a venv
+  ansible.builtin.pip:
+    name: "{{ zigbee_sniffer_display_pip_packages }}"
+    virtualenv: "{{ zigbee_sniffer_display_dir }}/venv"
+    virtualenv_command: python3 -m venv
+    virtualenv_site_packages: true
+  notify: Restart pitft-status
+
+- name: Install the status script
+  ansible.builtin.copy:
+    src: pitft-status
+    dest: "{{ zigbee_sniffer_display_dir }}/pitft-status"
+    owner: root
+    group: root
+    mode: "0755"
+  notify: Restart pitft-status
+
+- name: Install the systemd unit
+  ansible.builtin.copy:
+    src: pitft-status.service
+    dest: /etc/systemd/system/pitft-status.service
+    owner: root
+    group: root
+    mode: "0644"
+  notify: Restart pitft-status
+
+- name: Enable the display service
+  ansible.builtin.systemd_service:
+    name: pitft-status.service
+    enabled: true
+    state: started
+    daemon_reload: true
+
+- name: Reboot to apply config.txt
+  ansible.builtin.reboot:
+    reboot_timeout: 600
+  when:
+    - _zsd_config_txt is changed
+    - zigbee_sniffer_display_reboot_if_needed | bool
+
+- name: Say a reboot is needed
+  ansible.builtin.debug:
+    msg: >-
+      config.txt changed; reboot {{ inventory_hostname }} for SPI to come up
+      (or re-run with -e zigbee_sniffer_display_reboot_if_needed=true).
+      Capture stops for about a minute.
+  when:
+    - _zsd_config_txt is changed
+    - not (zigbee_sniffer_display_reboot_if_needed | bool)
