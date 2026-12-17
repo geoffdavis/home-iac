@@ -103,6 +103,7 @@ tasks:
         playbooks/unifi-network.yml
         playbooks/netbox-import.yml
         playbooks/jetkvm-netbird-update.yml
+        playbooks/cloudflare-tunnel.yml
         playbooks/jetkvm-freeze-catcher.yml
         playbooks/jetkvm-macros.yml
 
