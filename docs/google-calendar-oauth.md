@@ -38,7 +38,10 @@ In the Cloud console for the project, **Google Auth Platform**:
    Assistant: Settings → Devices & services → ⋮ → Application credentials →
    Google Calendar, and re-authenticate the integration.
 
-The client ID and secret are never committed here.
+The client ID and secret are never committed here. The current ones are in
+1Password, item `klwozazosr5q7yllqba3p6aawe`
+(`op item get klwozazosr5q7yllqba3p6aawe`). Update that item if the client
+is ever recreated.
 
 ## Bootstrap (once)
 
