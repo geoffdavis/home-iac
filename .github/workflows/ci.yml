@@ -34,4 +34,19 @@ jobs:
             3.13
             3.14
 
+      # ansible-lint installs ansible/collections/requirements.yml from
+      # Galaxy before linting. pre-commit/action only caches
+      # ~/.cache/pre-commit, so without this every run re-downloaded them
+      # and ansible-lint took ~2 min (13 s locally, where they're already
+      # installed). The paths cover where ansible-lint/ansible-compat put
+      # them: the user collections dir, the project-local .ansible under
+      # --project-dir, and ansible-compat's own cache.
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/.ansible/collections
+            ansible/.ansible
+            ~/.cache/ansible-compat
+          key: ansible-collections-${{ hashFiles('ansible/collections/requirements.yml', '.pre-commit-config.yaml') }}
+
       - uses: pre-commit/action@2c7b3805fd2a0fd8c1884dcaebf91fc102a13ecd # v3.0.1
