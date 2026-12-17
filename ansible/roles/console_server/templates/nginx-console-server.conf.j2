@@ -1,0 +1,98 @@
+# {{ ansible_managed }}
+#
+# Two ways in, same consoles behind both:
+#
+#   :443  Authelia SSO. Every request is checked against Authelia's
+#         auth-request endpoint (the same one nas-sdg's ingress uses);
+#         Authelia's session cookie is scoped to home.geoffdavis.com, so it
+#         reaches this name. Unauthenticated -> 302 to the portal. If
+#         Authelia cannot be reached at all, nginx answers the subrequest
+#         with 500 and we send the browser to the break-glass port instead.
+#   :{{ console_server_breakglass_port }} Break-glass: HTTP basic auth against a local account
+#         (password in 1Password, {{ console_server_breakglass_op_vault }}/{{ console_server_breakglass_op_item }}).
+#         Always available, so a working IdP is never required to reach a
+#         console, which is the point of a console server.
+
+map $http_upgrade $connection_upgrade {
+    default upgrade;
+    ''      close;
+}
+
+log_format console_server '$remote_addr user=$console_user [$time_local] '
+                          '"$request" $status $body_bytes_sent';
+
+server {
+    listen 80;
+    listen [::]:80;
+    server_name {{ console_server_fqdn }};
+    return 301 https://$host$request_uri;
+}
+
+server {
+    listen 443 ssl;
+    listen [::]:443 ssl;
+    http2 on;
+    server_name {{ console_server_fqdn }};
+
+    ssl_certificate     /etc/ssl/console-server/cert.pem;
+    ssl_certificate_key /etc/ssl/console-server/key.pem;
+
+    set $console_user "-";
+    access_log /var/log/nginx/console-server.log console_server;
+
+    auth_request /internal/authelia/authz;
+    auth_request_set $console_user $upstream_http_remote_user;
+    auth_request_set $redirection_url $upstream_http_location;
+    error_page 401 =302 $redirection_url;
+    # 500 here means the auth subrequest itself failed (Authelia
+    # unreachable or broken), not an upstream app error: ttyd failures
+    # surface as 502.
+    error_page 500 = @breakglass;
+
+    location @breakglass {
+        return 302 https://$host:{{ console_server_breakglass_port }}$request_uri;
+    }
+
+    # /api/authz/auth-request, NOT forward-auth: nginx's auth_request
+    # speaks X-Original-Method/X-Original-URL (see nix-personal
+    # modules/ingress.nix for the 400-vs-401 story).
+    location = /internal/authelia/authz {
+        internal;
+        auth_request off;
+        proxy_pass {{ console_server_authelia_url }}/api/authz/auth-request;
+        proxy_pass_request_body off;
+        proxy_set_header Content-Length "";
+        proxy_set_header X-Original-Method $request_method;
+        proxy_set_header X-Original-URL $scheme://$http_host$request_uri;
+        proxy_set_header X-Forwarded-For $remote_addr;
+        proxy_ssl_server_name on;
+        proxy_ssl_verify on;
+        # nginx's default depth is 1, which rejects a Let's Encrypt chain
+        # (leaf -> intermediate -> root) with "unable to get local issuer
+        # certificate" and sends every request to break-glass.
+        proxy_ssl_verify_depth 3;
+        proxy_ssl_trusted_certificate /etc/ssl/certs/ca-certificates.crt;
+        proxy_connect_timeout 3s;
+        proxy_read_timeout 5s;
+    }
+
+    include /etc/nginx/snippets/console-server-locations.conf;
+}
+
+server {
+    listen {{ console_server_breakglass_port }} ssl;
+    listen [::]:{{ console_server_breakglass_port }} ssl;
+    http2 on;
+    server_name {{ console_server_fqdn }};
+
+    ssl_certificate     /etc/ssl/console-server/cert.pem;
+    ssl_certificate_key /etc/ssl/console-server/key.pem;
+
+    access_log /var/log/nginx/console-server.log console_server;
+
+    auth_basic "{{ inventory_hostname }} break-glass (local login)";
+    auth_basic_user_file /etc/nginx/console-server.htpasswd;
+    set $console_user "local:$remote_user";
+
+    include /etc/nginx/snippets/console-server-locations.conf;
+}

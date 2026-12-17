@@ -2,15 +2,43 @@
 # {{ ansible_managed }}
 # Managed by the freeipa_autopatch Ansible role. Reboots this replica ONLY if
 # a reboot is actually required (kernel / glibc / openssl / etc. picked up by
-# unattended security patching). Scheduled in a per-site staggered window so
-# the IPA mesh never loses two replicas at once.
+# unattended security patching), and otherwise restarts the IPA services if
+# their own packages were updated underneath them. Scheduled in a per-site
+# staggered window so the IPA mesh never loses two replicas at once.
 set -euo pipefail
 
 # needs-restarting -r: exit 0 = no reboot needed, exit 1 = reboot needed.
-if needs-restarting -r; then
-  echo "no reboot required"
+if ! needs-restarting -r; then
+  echo "reboot required after security patching — rebooting now (site {{ site | default('?') }})"
+  systemctl reboot
   exit 0
 fi
 
-echo "reboot required after security patching — rebooting now (site {{ site | default('?') }})"
-systemctl reboot
+# No reboot needed, but a service restart may be. On 2026-11-17
+# dnf-automatic updated tomcat9 under ipa-sdg's running Dogtag; Tomcat
+# reloaded the CA webapp against the new jars, the reload failed, and the
+# CA (the realm's renewal master) answered 404 for three weeks while systemd
+# and the JVM both looked healthy. `needs-restarting -s` would not have
+# caught it: it looks for updated libraries mapped into a process, and a JVM
+# does not reliably map its jars. So compare install times instead: any
+# IPA-stack package installed after pki-tomcatd last started means the
+# running services are not what is on disk.
+stack='^(tomcat|pki-|jss|tomcatjss|ldapjdk|resteasy|java-|httpd|mod_|389-ds|krb5|bind|ipa-|python3-ipa|sssd|certmonger)'
+started=$(systemctl show -p ActiveEnterTimestamp --value pki-tomcatd@pki-tomcat)
+if [ -z "$started" ]; then
+  echo "pki-tomcatd has no start time (not running?) — restarting IPA (site {{ site | default('?') }})"
+  ipactl restart
+  exit 0
+fi
+started_epoch=$(date -d "$started" +%s)
+stale=$(rpm -qa --qf '%{INSTALLTIME} %{NAME}\n' \
+  | awk -v t="$started_epoch" -v re="$stack" '$1 > t && $2 ~ re {print $2}' \
+  | sort -u | paste -sd' ' -)
+
+if [ -n "$stale" ]; then
+  echo "IPA-stack packages updated since pki-tomcatd started ($started): $stale — restarting IPA (site {{ site | default('?') }})"
+  ipactl restart
+  exit 0
+fi
+
+echo "no reboot or IPA restart required"

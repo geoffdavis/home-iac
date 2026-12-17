@@ -1,0 +1,58 @@
+---
+# Shape-only validation at role entry, same convention as the other roles.
+argument_specs:
+  main:
+    short_description: Serial console server (conserver + ttyd + nginx, Authelia SSO, FreeIPA).
+    options:
+      console_server_consoles:
+        type: list
+        elements: dict
+        required: true
+        description: Serial ports to serve. Each needs name, channel and device; baud is optional.
+        options:
+          name:
+            type: str
+            required: true
+          channel:
+            type: str
+            required: true
+          device:
+            type: str
+            required: true
+          baud:
+            type: int
+            required: false
+      console_server_baud:
+        type: int
+      console_server_fqdn:
+        type: str
+      console_server_ipa_domain:
+        type: str
+      console_server_ipa_realm:
+        type: str
+      console_server_ipa_servers:
+        type: list
+        elements: str
+      console_server_ipa_admin_op_vault:
+        type: str
+      console_server_ipa_admin_op_item:
+        type: str
+      console_server_ipa_group:
+        type: str
+      console_server_ipa_group_members:
+        type: list
+        elements: str
+      console_server_ttyd_version:
+        type: str
+      console_server_ttyd_sha256:
+        type: str
+      console_server_authelia_url:
+        type: str
+      console_server_breakglass_port:
+        type: int
+      console_server_breakglass_user:
+        type: str
+      console_server_breakglass_op_vault:
+        type: str
+      console_server_breakglass_op_item:
+        type: str

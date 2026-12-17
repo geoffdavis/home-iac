@@ -1,0 +1,34 @@
+---
+# playbooks/console-server.yml — an Opengear-style serial console server.
+#
+# Usage:
+#   task ansible:run -- playbooks/console-server.yml
+#   task ansible:run -- playbooks/console-server.yml --limit rpi4-mgmt --check --diff
+#
+# Targets console_servers (NetBox tag console_servers; rpi4-mgmt today) and,
+# per host:
+#   1. joins FreeIPA (admin password from 1Password nas-overlay/
+#      "GD IPA - freeipa-admin-password") and, from the now-enrolled host, ensures the
+#      console-users group, an HBAC rule for it, and an HTTP/ service
+#      principal;
+#   2. runs conserver on every port in host_vars (console_server_consoles),
+#      logging each to /var/log/conserver/<name>.log;
+#   3. puts each console in a browser with ttyd, behind nginx on :443 with
+#      Authelia SSO (nas-sdg) and a TLS cert from the IPA CA via certmonger;
+#   4. keeps a break-glass port (:8443, basic auth, password in 1Password
+#      nas-overlay/rpi4-mgmt-console-breakglass) that works with no IdP at
+#      all, and sends :443 there automatically when Authelia is unreachable.
+#
+# Prerequisites outside this repo:
+#   - nix-personal: Authelia access rule limiting the host to group
+#     console-users (hosts/nas-sdg/apps/authelia.nix). Without it Authelia's
+#     default_policy (one_factor) lets any IPA user in.
+#   - 1Password: the break-glass item must exist before the first run.
+#
+# Every 1Password lookup raises a biometric prompt on the control node: two
+# per run (IPA admin, break-glass).
+- name: Serial console servers
+  hosts: console_servers
+  gather_facts: true
+  roles:
+    - role: console_server

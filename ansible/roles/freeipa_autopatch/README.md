@@ -29,7 +29,12 @@ role closes that gap.
    Kerberos pause).
 3. **Staggered post-patch reboot.** `freeipa-autoreboot.timer` runs
    `needs-restarting -r` (from `dnf-utils`) and reboots **only when a reboot is
-   actually required**. Windows are staggered per site so the mesh never loses
+   actually required**. Otherwise, if any IPA-stack package (tomcat, pki-*,
+   java-*, httpd, 389-ds, krb5, bind, ipa-*, sssd, certmonger) was installed
+   after `pki-tomcatd` last started, it runs `ipactl restart` instead: on
+   2026-11-17 a tomcat9 update under a running Dogtag left ipa-sdg's CA (the
+   renewal master) answering 404 for three weeks, and nothing restarted it.
+   Windows are staggered per site so the mesh never loses
    two replicas at once — with the defaults: `sdg` 04:30, `sct` 05:30,
    `cin` 06:30 (`base_hour` + per-site offset, `RandomizedDelaySec` jitter on
    top).

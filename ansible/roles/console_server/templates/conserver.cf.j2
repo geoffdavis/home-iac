@@ -1,0 +1,38 @@
+# {{ ansible_managed }}
+#
+# One console per serial port. conserver holds every port open all the time
+# and writes each to /var/log/conserver/<name>.log (rotated by the package's
+# logrotate rule), so a kernel panic is on disk even if nobody was attached.
+# Clients come only from loopback (server.local binds there), are trusted
+# without a conserver password, and get read-write; who can be on this box
+# at all is FreeIPA's call (HBAC), not conserver's.
+
+config * {
+}
+
+default * {
+	# this conserver manages every console itself; no master/slave tree
+	master localhost;
+	logfile /var/log/conserver/&.log;
+	# hourly MARK lines, plus attach/detach and break events, in the log
+	timestamp 1hab;
+	rw *;
+}
+
+default serial {
+	type device;
+	parity none;
+}
+
+{% for c in console_server_consoles %}
+# channel {{ c.channel }}
+console {{ c.name }} {
+	include serial;
+	device {{ c.device }};
+	baud {{ c.baud | default(console_server_baud) }};
+}
+{% endfor %}
+
+access * {
+	trusted 127.0.0.1;
+}

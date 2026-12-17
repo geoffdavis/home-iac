@@ -1,0 +1,46 @@
+---
+# defaults/main.yml — console_server
+#
+# An Opengear-style serial console server on a Debian host: conserver owns
+# the ports and logs them, ttyd puts each one in a browser, nginx fronts it
+# with Authelia SSO and a local login for when SSO is down. See README.md.
+
+# ── consoles ──────────────────────────────────────────────────────────────
+# One entry per serial port: name (the conserver console and URL path),
+# channel (the label printed on the hardware), device (a stable path —
+# /dev/serial/by-id, never ttyUSBn), optional baud. Set per host.
+console_server_consoles: []
+console_server_baud: 115200
+
+# ── identity ──────────────────────────────────────────────────────────────
+# The name browsers use. It must sit under Authelia's session cookie domain
+# (home.geoffdavis.com) so the SSO cookie reaches it, and it is also the IPA
+# host name and the TLS certificate's subject.
+console_server_fqdn: "{{ ansible_host }}"
+
+# ── FreeIPA ───────────────────────────────────────────────────────────────
+console_server_ipa_domain: ipa.geoffdavis.com
+console_server_ipa_realm: IPA.GEOFFDAVIS.COM
+# nas-cin's replica is offline indefinitely; listing it would only add a
+# timeout to every enrollment attempt.
+console_server_ipa_servers:
+  - ipa-sdg.ipa.geoffdavis.com
+  - ipa-sct.ipa.geoffdavis.com
+console_server_ipa_admin_op_vault: nas-overlay
+console_server_ipa_admin_op_item: "GD IPA - freeipa-admin-password"
+# IPA group allowed on the box (HBAC: sshd + login) and into the web UI
+# (Authelia rule in nix-personal, hosts/nas-sdg/apps/authelia.nix).
+console_server_ipa_group: console-users
+console_server_ipa_group_members: [geoff]
+
+# ── web front end ─────────────────────────────────────────────────────────
+console_server_ttyd_version: 1.7.7
+# From the release's SHA256SUMS. Debian 13 does not package ttyd.
+console_server_ttyd_sha256: b38acadd89d1d396a0f5649aa52c539edbad07f4bc7348b27b4f4b7219dd4165
+console_server_authelia_url: https://auth.admin.home.geoffdavis.com
+# Break-glass: HTTP basic auth on its own port, always available, and where
+# the SSO port sends you when Authelia cannot be reached.
+console_server_breakglass_port: 8443
+console_server_breakglass_user: console
+console_server_breakglass_op_vault: nas-overlay
+console_server_breakglass_op_item: rpi4-mgmt-console-breakglass
