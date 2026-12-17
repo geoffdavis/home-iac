@@ -26,9 +26,10 @@ import {
 
 resource "google_project" "home_assistant" {
   project_id = var.google_project_id
-  # Set to the project's current display name after the first plan if it
-  # shows a rename; a rename is harmless but should be deliberate.
-  name = "Home Assistant"
+  # The project predates this config (it also carries a Firebase label from
+  # an earlier Home Assistant notifications setup), so other things may live
+  # in it: the name is its existing one, and nothing here replaces its IAM.
+  name = "Home Assistant Notifications"
 
   # Never let a destroy or a replacement delete the project: a deleted
   # project ID can't be reused, and the OAuth client in it can't be

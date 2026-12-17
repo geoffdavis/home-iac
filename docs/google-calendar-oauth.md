@@ -55,10 +55,10 @@ task plan
 
 Check the plan before applying:
 
-- `google_project.home_assistant` is **imported**. If the plan also shows an
-  in-place change to `name`, set `name` in `google.tf` to the project's
-  current display name (unless the rename is wanted) and plan again. Any
-  other change to the project is unexpected; stop and look.
+- `google_project.home_assistant` is **imported** with no changes. (Its
+  display name is "Home Assistant Notifications"; it also carries a
+  `firebase` label from an earlier notifications setup, which the config
+  leaves alone.) Any change to the project is unexpected; stop and look.
 - `google_project_service.enabled` creates six entries; the Calendar API is
   already on, so that one is a no-op.
 - The pool, provider, service account and its IAM members are created.
