@@ -1,0 +1,23 @@
+---
+# Passive Zigbee capture: ZShark drives a ConBee II on sniffer firmware and
+# sends ZEP to 127.0.0.1:17754; tcpdump keeps a 50 x 20 MB ring of it.
+
+# Required in host_vars: the ConBee's /dev/serial/by-id path and the Zigbee
+# channel. The channel must follow ZHA's: if ZHA moves channel and this
+# doesn't, the capture silently records an empty channel.
+# zigbee_sniffer_capture_device: /dev/serial/by-id/usb-dresden_elektronik_...-if00
+# zigbee_sniffer_capture_channel: 15
+
+# ZShark has always run as the operator account on rpi2-sniffer; kept as-is.
+zigbee_sniffer_capture_zshark_user: geoff
+
+# dresden elektronik's apt repo (deCONZ/ZShark). ZShark is closed source and
+# only ships as a .deb, which is also why the sniffer isn't a NixOS host.
+zigbee_sniffer_capture_apt_key: /usr/share/keyrings/deconz.gpg
+zigbee_sniffer_capture_apt_repo: >-
+  deb [arch=armhf signed-by=/usr/share/keyrings/deconz.gpg]
+  https://phoscon.de/apt/deconz generic main
+
+zigbee_sniffer_capture_packages:
+  - zshark
+  - tcpdump

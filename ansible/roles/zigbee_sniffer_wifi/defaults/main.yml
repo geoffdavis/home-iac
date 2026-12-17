@@ -1,0 +1,11 @@
+---
+# Wi-Fi resilience for a Wi-Fi-only Pi: an escalating watchdog, Wi-Fi power
+# save off, and a persistent journal so a reboot's cause survives it.
+#
+# The Wi-Fi profiles themselves (SSID and PSK) come from Raspberry Pi
+# Imager as netplan-generated NetworkManager profiles and are NOT managed
+# here; the role only makes sure power save is off on whatever profiles
+# exist. Deliberately not pinned to an access point (the box may move).
+
+# 2 = disable (NetworkManager's 802-11-wireless.powersave enum).
+zigbee_sniffer_wifi_powersave: disable

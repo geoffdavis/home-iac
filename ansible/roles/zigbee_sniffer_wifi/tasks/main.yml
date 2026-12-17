@@ -1,0 +1,68 @@
+---
+- name: Install the Wi-Fi watchdog
+  ansible.builtin.copy:
+    src: wifi-watchdog
+    dest: /usr/local/sbin/wifi-watchdog
+    owner: root
+    group: root
+    mode: "0755"
+
+- name: Install the watchdog units
+  ansible.builtin.copy:
+    src: "{{ item }}"
+    dest: "/etc/systemd/system/{{ item }}"
+    owner: root
+    group: root
+    mode: "0644"
+  loop:
+    - wifi-watchdog.service
+    - wifi-watchdog.timer
+  register: _zsw_units
+
+- name: Enable the watchdog timer
+  ansible.builtin.systemd_service:
+    name: wifi-watchdog.timer
+    enabled: true
+    state: started
+    daemon_reload: "{{ _zsw_units is changed }}"
+
+- name: Create the journald drop-in directory
+  ansible.builtin.file:
+    path: /etc/systemd/journald.conf.d
+    state: directory
+    owner: root
+    group: root
+    mode: "0755"
+
+- name: Keep the journal across reboots
+  ansible.builtin.copy:
+    src: journald-persistent.conf
+    dest: /etc/systemd/journald.conf.d/persistent.conf
+    owner: root
+    group: root
+    mode: "0644"
+  notify: Restart journald
+
+# Profiles are created by Raspberry Pi Imager (with the PSK), so only this
+# one property is enforced, on every saved Wi-Fi profile.
+- name: List saved Wi-Fi profiles and their power save setting
+  ansible.builtin.shell: |
+    set -o pipefail
+    nmcli -t -f NAME,TYPE con show | awk -F: '$2=="802-11-wireless"{print $1}' |
+    while IFS= read -r c; do
+      printf '%s\t%s\n' "$c" "$(nmcli -g 802-11-wireless.powersave con show "$c")"
+    done
+  args:
+    executable: /bin/bash
+  register: _zsw_profiles
+  changed_when: false
+  check_mode: false
+
+- name: Turn Wi-Fi power save off
+  ansible.builtin.command:
+    argv: [nmcli, con, modify, "{{ item.split('\t')[0] }}", 802-11-wireless.powersave, "{{ zigbee_sniffer_wifi_powersave }}"]
+  loop: "{{ _zsw_profiles.stdout_lines }}"
+  loop_control:
+    label: "{{ item.split('\t')[0] }}"
+  when: item.split('\t')[1] != zigbee_sniffer_wifi_powersave
+  changed_when: true

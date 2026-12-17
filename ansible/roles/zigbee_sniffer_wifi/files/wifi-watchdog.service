@@ -1,0 +1,6 @@
+[Unit]
+Description=Recover wlan0 when the gateway stops answering
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/sbin/wifi-watchdog

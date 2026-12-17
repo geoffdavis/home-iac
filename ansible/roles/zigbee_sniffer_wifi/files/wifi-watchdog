@@ -1,0 +1,36 @@
+#!/bin/sh
+# Escalating recovery when the default gateway stops answering over wlan0.
+# Runs every 2 min from wifi-watchdog.timer; the failure count lives in /run.
+# Uses whatever gateway DHCP gave, so it works on any network the Pi moves to.
+F=/run/wifi-watchdog.fails
+GW=$(ip -4 route show default dev wlan0 | awk "{print \$3; exit}")
+if [ -n "$GW" ] && ping -c 3 -W 3 -I wlan0 "$GW" >/dev/null 2>&1; then
+  [ -s "$F" ] && echo "gateway $GW back after $(cat $F) failed checks"
+  rm -f "$F"; exit 0
+fi
+n=$(( $(cat "$F" 2>/dev/null || echo 0) + 1 )); echo "$n" > "$F"
+echo "gateway ${GW:-<none>} unreachable ($n consecutive)"
+
+# Bring wlan0 back up on any saved Wi-Fi profile. Profiles are keyed on SSID,
+# not BSSID, so this roams to whichever AP answers. `nmcli dev connect` can't
+# be used: once the link drops the device is inactive and it tries to build a
+# new profile with no SSID ("A 'wireless' setting is required").
+reconnect() {
+  nmcli -w 5 dev disconnect wlan0 >/dev/null 2>&1 || true
+  nmcli dev set wlan0 managed yes autoconnect yes 2>/dev/null || true
+  nmcli dev wifi rescan ifname wlan0 >/dev/null 2>&1 || true
+  sleep 5
+  nmcli -t -f NAME,TYPE con show | awk -F: '$2=="802-11-wireless"{print $1}' |
+  while IFS= read -r c; do
+    if nmcli -w 30 con up id "$c" ifname wlan0 >/dev/null 2>&1; then
+      echo "reconnected on '$c'"; exit 0
+    fi
+    echo "profile '$c' did not come up"
+  done
+}
+
+case "$n" in
+  2) echo "reconnecting wlan0"; reconnect ;;
+  4) echo "reloading rtl8192cu"; modprobe -r rtl8192cu && sleep 2 && modprobe rtl8192cu ;;
+  8) echo "rebooting"; systemctl reboot ;;
+esac
