@@ -106,6 +106,7 @@ tasks:
         playbooks/cloudflare-tunnel.yml
         playbooks/jetkvm-freeze-catcher.yml
         playbooks/jetkvm-macros.yml
+        playbooks/zigbee-sniffer.yml
 
   ansible:run:
     desc: >-

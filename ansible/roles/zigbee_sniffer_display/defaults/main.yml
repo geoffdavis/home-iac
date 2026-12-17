@@ -1,0 +1,38 @@
+---
+# Adafruit Mini PiTFT 1.14" (ST7789, 240x135) status display for the Zigbee
+# sniffer. Pins are fixed by the board: SPI0 with CE0 driven as a GPIO,
+# DC GPIO25, backlight GPIO22, buttons GPIO23/24.
+
+zigbee_sniffer_display_dir: /opt/pitft-status
+zigbee_sniffer_display_user: pitft
+
+# Raspberry Pi OS packages the script uses from the system (the venv is
+# created with --system-site-packages).
+zigbee_sniffer_display_apt_packages:
+  - python3-venv
+  - python3-pil
+  - python3-spidev
+  - python3-rpi-lgpio
+  - python3-libgpiod
+  - fonts-dejavu-core
+
+# Pinned to the combination verified on rpi2-sniffer (Raspberry Pi OS 13,
+# 2026-12-17). gpiod is installed in the venv because Blinka refuses
+# trixie's python3-libgpiod 2.2.1 ("unsupported versions", needs >=2.2.2).
+zigbee_sniffer_display_pip_packages:
+  - Adafruit-Blinka==10.4.0
+  - adafruit-circuitpython-rgb-display==3.14.6
+  - gpiod==2.6.0
+
+# config.txt lines. spi0-0cs takes the chip selects away from the kernel
+# SPI driver: the display code drives CE0 (GPIO8) itself, and with the
+# driver holding it every start fails with "Device or resource busy".
+zigbee_sniffer_display_config_txt: /boot/firmware/config.txt
+zigbee_sniffer_display_config_lines:
+  - dtparam=spi=on
+  - dtoverlay=spi0-0cs
+
+# A config.txt change only takes effect after a reboot, which interrupts
+# the capture for about a minute. Off by default: the play says a reboot is
+# needed and leaves it to the operator.
+zigbee_sniffer_display_reboot_if_needed: false

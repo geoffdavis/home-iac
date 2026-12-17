@@ -1,0 +1,17 @@
+[Unit]
+Description=Sniffer status on the Mini PiTFT
+After=network-online.target zigbee-capture.service
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=pitft
+Group=pitft
+SupplementaryGroups=spi gpio tcpdump systemd-journal
+ExecStart=/opt/pitft-status/pitft-status
+Restart=always
+RestartSec=10
+Nice=10
+
+[Install]
+WantedBy=multi-user.target

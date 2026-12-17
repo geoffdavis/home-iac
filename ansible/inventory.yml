@@ -98,6 +98,20 @@ all:
         rpi4-mgmt:
           ansible_host: rpi4-mgmt.mgmt.home.geoffdavis.com
 
+    # zigbee_sniffers: the passive Zigbee sniffer (playbooks/zigbee-sniffer.yml).
+    # rpi2-sniffer is a Raspberry Pi 2 on Raspberry Pi OS 13, Wi-Fi only on
+    # the IoT VLAN, with a ConBee II on ZShark firmware feeding a tcpdump
+    # ring (see the vault note "Capture Zigbee Traffic"). Not in the NetBox
+    # dynamic inventory's server/oob-management roles, so run it with
+    # `task ansible:run-static`. Only its Mini PiTFT display is managed here
+    # so far; ZShark, the capture ring and the Wi-Fi watchdog are still by hand.
+    zigbee_sniffers:
+      hosts:
+        rpi2-sniffer:
+          ansible_host: 172.29.50.22
+          # Its known_hosts entry is under this name (connections go by IP).
+          ansible_ssh_common_args: -o HostKeyAlias=rpi2-sniffer
+
     # Site groups: cross-cutting dimension orthogonal to the functional groups
     # above. Each host belongs to BOTH its functional group AND its site group;
     # site group_vars declare `site: <code>` once and playbooks reference
