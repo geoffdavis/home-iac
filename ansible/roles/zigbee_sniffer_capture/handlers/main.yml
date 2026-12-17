@@ -1,0 +1,19 @@
+---
+- name: Refresh apt cache
+  ansible.builtin.apt:
+    update_cache: true
+
+# Restarting the capture moves the current ring into prev/ and starts again
+# at pcap00 (keep-previous.conf), so nothing is lost, but there's a gap of
+# a few seconds.
+- name: Restart zshark
+  ansible.builtin.systemd_service:
+    name: zshark.service
+    state: restarted
+    daemon_reload: true
+
+- name: Restart zigbee-capture
+  ansible.builtin.systemd_service:
+    name: zigbee-capture.service
+    state: restarted
+    daemon_reload: true

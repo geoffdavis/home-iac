@@ -1,0 +1,70 @@
+---
+- name: Install dresden elektronik's apt signing key
+  ansible.builtin.copy:
+    src: deconz.gpg
+    dest: "{{ zigbee_sniffer_capture_apt_key }}"
+    owner: root
+    group: root
+    mode: "0644"
+
+- name: Add the deCONZ apt repository
+  ansible.builtin.copy:
+    content: "{{ zigbee_sniffer_capture_apt_repo }}\n"
+    dest: /etc/apt/sources.list.d/deconz.list
+    owner: root
+    group: root
+    mode: "0644"
+  notify: Refresh apt cache
+
+- name: Refresh apt now if the repository was just added
+  ansible.builtin.meta: flush_handlers
+
+- name: Install ZShark and tcpdump
+  ansible.builtin.apt:
+    name: "{{ zigbee_sniffer_capture_packages }}"
+    state: present
+
+- name: Install the ZShark unit
+  ansible.builtin.template:
+    src: zshark.service.j2
+    dest: /etc/systemd/system/zshark.service
+    owner: root
+    group: root
+    mode: "0644"
+  notify: Restart zshark
+
+- name: Install the capture unit
+  ansible.builtin.copy:
+    src: zigbee-capture.service
+    dest: /etc/systemd/system/zigbee-capture.service
+    owner: root
+    group: root
+    mode: "0644"
+  notify: Restart zigbee-capture
+
+- name: Create the capture drop-in directory
+  ansible.builtin.file:
+    path: /etc/systemd/system/zigbee-capture.service.d
+    state: directory
+    owner: root
+    group: root
+    mode: "0755"
+
+- name: Keep the previous run's files on restart
+  ansible.builtin.copy:
+    src: keep-previous.conf
+    dest: /etc/systemd/system/zigbee-capture.service.d/keep-previous.conf
+    owner: root
+    group: root
+    mode: "0644"
+  notify: Restart zigbee-capture
+
+- name: Enable and start ZShark and the capture
+  ansible.builtin.systemd_service:
+    name: "{{ item }}"
+    enabled: true
+    state: started
+    daemon_reload: true
+  loop:
+    - zshark.service
+    - zigbee-capture.service

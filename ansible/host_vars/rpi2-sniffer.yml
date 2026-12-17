@@ -1,0 +1,7 @@
+---
+# rpi2-sniffer — passive Zigbee sniffer for the San Diego ZHA network.
+#
+# ConBee II DE2152590 on ZShark sniffer firmware. The channel follows ZHA
+# (Sonoff Dongle Max, PAN 0x8833): change both together.
+zigbee_sniffer_capture_device: /dev/serial/by-id/usb-dresden_elektronik_ingenieurtechnik_GmbH_ConBee_II_DE2152590-if00
+zigbee_sniffer_capture_channel: 15

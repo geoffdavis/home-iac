@@ -1,0 +1,14 @@
+[Unit]
+Description=ZShark ConBee II Zigbee sniffer (ZEP to 127.0.0.1:17754, channel {{ zigbee_sniffer_capture_channel }})
+After=network.target dev-ttyACM0.device
+Wants=dev-ttyACM0.device
+
+[Service]
+User={{ zigbee_sniffer_capture_zshark_user }}
+Environment=QT_QPA_PLATFORM=offscreen
+ExecStart=/usr/bin/zshark --auto-connect=1 --com-port={{ zigbee_sniffer_capture_device }} --auto-start={{ zigbee_sniffer_capture_channel }} --remote-ip=127.0.0.1
+Restart=always
+RestartSec=10
+
+[Install]
+WantedBy=multi-user.target

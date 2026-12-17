@@ -1,0 +1,9 @@
+---
+# Shape-only validation at role entry, same convention as the other roles.
+argument_specs:
+  main:
+    short_description: Wi-Fi watchdog, power save off and a persistent journal for a Wi-Fi-only Pi.
+    options:
+      zigbee_sniffer_wifi_powersave:
+        type: str
+        choices: [default, ignore, disable, enable]

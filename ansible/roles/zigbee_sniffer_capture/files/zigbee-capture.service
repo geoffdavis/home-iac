@@ -1,0 +1,12 @@
+[Unit]
+Description=Ring-buffer capture of ZShark ZEP traffic (50 x 20 MB)
+After=zshark.service
+
+[Service]
+ExecStartPre=/usr/bin/install -d -o tcpdump -g tcpdump -m 0750 /var/lib/zigbee-capture
+ExecStart=/usr/bin/tcpdump -i lo -U -n -Z tcpdump -C 20 -W 50 -w /var/lib/zigbee-capture/zigbee.pcap udp port 17754
+Restart=always
+RestartSec=10
+
+[Install]
+WantedBy=multi-user.target

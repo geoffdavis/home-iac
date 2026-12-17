@@ -1,9 +1,12 @@
 ---
 # playbooks/zigbee-sniffer.yml — the passive Zigbee sniffer (rpi2-sniffer).
 #
-# Currently: the Adafruit Mini PiTFT status display. A config.txt change
-# needs a reboot, which interrupts capture; the role only reboots with
-# -e zigbee_sniffer_display_reboot_if_needed=true.
+# The whole box except its Wi-Fi profiles (SSID/PSK, from Raspberry Pi
+# Imager): ZShark + the tcpdump ring (zigbee_sniffer_capture), the Wi-Fi
+# watchdog, power save off and a persistent journal (zigbee_sniffer_wifi),
+# and the Mini PiTFT status display (zigbee_sniffer_display). A config.txt
+# change needs a reboot, which interrupts capture; the display role only
+# reboots with -e zigbee_sniffer_display_reboot_if_needed=true.
 #
 #   task ansible:run-static -- playbooks/zigbee-sniffer.yml --check --diff
 #   task ansible:run-static -- playbooks/zigbee-sniffer.yml
@@ -11,4 +14,6 @@
   hosts: zigbee_sniffers
   gather_facts: false
   roles:
+    - role: zigbee_sniffer_capture
+    - role: zigbee_sniffer_wifi
     - role: zigbee_sniffer_display

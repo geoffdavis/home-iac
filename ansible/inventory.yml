@@ -103,8 +103,8 @@ all:
     # the IoT VLAN, with a ConBee II on ZShark firmware feeding a tcpdump
     # ring (see the vault note "Capture Zigbee Traffic"). Not in the NetBox
     # dynamic inventory's server/oob-management roles, so run it with
-    # `task ansible:run-static`. Only its Mini PiTFT display is managed here
-    # so far; ZShark, the capture ring and the Wi-Fi watchdog are still by hand.
+    # `task ansible:run-static`. Everything but its Wi-Fi profiles (from
+    # Raspberry Pi Imager, with the PSK) is managed here.
     zigbee_sniffers:
       hosts:
         rpi2-sniffer:
