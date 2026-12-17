@@ -51,13 +51,12 @@
       intentional (e.g. host is being decommissioned).
   when: cloudflare_tunnel_ingress_require_real_upstream | bool
 
-# Fetch the API token per-host. `set_fact` with `run_once: true` would
-# only define `_cf_api_token` on the first host in the play (facts are
-# host-scoped in Ansible — `run_once` controls execution count but
-# not fact-scope), so subsequent hosts would fail with an undefined-var
-# error in the very next uri call. The 1P CLI session-caches its auth,
-# so per-host lookups don't multiply the biometric-prompt count; the
-# extra cost is a handful of subprocess invocations of `op`.
+# Fetch the API token once per run. With `run_once`, Ansible runs the
+# task on the first host and applies its facts to every active host in
+# the batch, so `_cf_api_token` is defined everywhere after a single
+# lookup (checked on ansible-core 2.21, 2026-12-17). Looking it up per
+# host, as this role used to, raised a 1Password prompt for every host
+# in the play: five per run across the tunnel estate.
 - name: Fetch Cloudflare API token from 1Password
   ansible.builtin.set_fact:
     _cf_api_token: >-
@@ -65,6 +64,7 @@
                 cloudflare_tunnel_ingress_token_op_item,
                 vault=cloudflare_tunnel_ingress_token_op_vault,
                 field=cloudflare_tunnel_ingress_token_op_field) }}
+  run_once: true
   no_log: true
   delegate_to: localhost
   become: false
