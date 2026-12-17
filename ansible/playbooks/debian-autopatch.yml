@@ -1,0 +1,11 @@
+---
+# playbooks/debian-autopatch.yml — unattended upgrades on the Debian-family
+# Pis (debian_autopatch). rpi2-sniffer is only in the static inventory:
+#
+#   task ansible:run-static -- playbooks/debian-autopatch.yml --check --diff
+#   task ansible:run-static -- playbooks/debian-autopatch.yml
+- name: Debian autopatch
+  hosts: zigbee_sniffers:console_servers
+  gather_facts: false
+  roles:
+    - role: debian_autopatch

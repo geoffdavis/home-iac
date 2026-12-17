@@ -5,3 +5,9 @@
 # (Sonoff Dongle Max, PAN 0x8833): change both together.
 zigbee_sniffer_capture_device: /dev/serial/by-id/usb-dresden_elektronik_ingenieurtechnik_GmbH_ConBee_II_DE2152590-if00
 zigbee_sniffer_capture_channel: 15
+
+# debian_autopatch: ZShark comes from the deCONZ repo and is the sniffer
+# firmware's host tool; upgrade it by hand while watching capture.
+debian_autopatch_hold:
+  - zshark
+debian_autopatch_reboot_time: "04:00"
