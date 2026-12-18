@@ -1,0 +1,30 @@
+---
+# Defaults for the debian_autopatch role: unattended-upgrades on the
+# Debian-family Pis (Raspberry Pi OS / Raspbian). See README.md.
+
+# Origins-Pattern entries for unattended-upgrades. The defaults cover the
+# distro on both flavours: Debian (stable, stable-updates, security) on
+# 64-bit Raspberry Pi OS, Raspbian on 32-bit, plus the Raspberry Pi archive.
+# A pattern that matches no configured repo is harmless. Add third-party
+# repos per host with debian_autopatch_extra_origins.
+debian_autopatch_origins:
+  - "origin=Debian,codename=${distro_codename},label=Debian"
+  - "origin=Debian,codename=${distro_codename}-updates,label=Debian"
+  - "origin=Debian,codename=${distro_codename}-security,label=Debian-Security"
+  - "origin=Raspbian,codename=${distro_codename},label=Raspbian"
+  - "origin=Raspberry Pi Foundation,codename=${distro_codename},label=Raspberry Pi Foundation"
+debian_autopatch_extra_origins: []
+
+# Packages held with apt-mark and blacklisted in unattended-upgrades, for
+# software whose upgrades need a person (vendor firmware tools and the like).
+debian_autopatch_hold: []
+
+# apt-daily-upgrade.timer (which runs unattended-upgrades) fires at this time
+# plus up to the randomized delay, so updates land before the reboot window.
+debian_autopatch_upgrade_oncalendar: "*-*-* 03:00:00"
+debian_autopatch_randomized_delay: "20m"
+
+# Reboot only when an upgrade asks for it (/var/run/reboot-required: kernel,
+# firmware, libc), at this local time. Stagger hosts with host_vars.
+debian_autopatch_reboot_enabled: true
+debian_autopatch_reboot_time: "04:00"

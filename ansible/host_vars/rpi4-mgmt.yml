@@ -20,3 +20,11 @@ console_server_consoles:
   - name: torrey
     channel: D
     device: /dev/serial/by-id/usb-FTDI_Quad_RS232-HS-if03-port0
+
+# debian_autopatch: patch the third-party repos too. Reboots half an hour
+# after rpi2-sniffer's.
+debian_autopatch_extra_origins:
+  - "origin=Docker,label=Docker CE"
+  - "site=deb.nodesource.com"
+  - "origin=cloudsmith/task/task"
+debian_autopatch_reboot_time: "04:30"

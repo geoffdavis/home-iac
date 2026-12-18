@@ -1,0 +1,22 @@
+// {{ ansible_managed }}
+// Overrides 50unattended-upgrades from the package (later files win).
+Unattended-Upgrade::Origins-Pattern {
+{% for o in debian_autopatch_origins + debian_autopatch_extra_origins %}
+        "{{ o }}";
+{% endfor %}
+};
+Unattended-Upgrade::Package-Blacklist {
+{% for p in debian_autopatch_hold %}
+        "{{ p | regex_escape }}$";
+{% endfor %}
+};
+Unattended-Upgrade::Remove-Unused-Kernel-Packages "true";
+Unattended-Upgrade::Remove-New-Unused-Dependencies "true";
+Unattended-Upgrade::Automatic-Reboot "{{ debian_autopatch_reboot_enabled | ternary('true', 'false') }}";
+// The desktop on rpi4-mgmt logs in automatically, so "no users" never holds.
+Unattended-Upgrade::Automatic-Reboot-WithUsers "true";
+Unattended-Upgrade::Automatic-Reboot-Time "{{ debian_autopatch_reboot_time }}";
+Dpkg::Options {
+        "--force-confdef";
+        "--force-confold";
+};

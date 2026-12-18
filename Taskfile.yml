@@ -107,6 +107,7 @@ tasks:
         playbooks/jetkvm-freeze-catcher.yml
         playbooks/jetkvm-macros.yml
         playbooks/zigbee-sniffer.yml
+        playbooks/debian-autopatch.yml
 
   ansible:run:
     desc: >-

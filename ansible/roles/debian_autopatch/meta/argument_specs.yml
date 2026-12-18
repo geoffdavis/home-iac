@@ -1,0 +1,23 @@
+---
+# Shape-only validation at role entry, same convention as the other roles.
+argument_specs:
+  main:
+    short_description: Unattended upgrades with a reboot window, for Debian-family Pis.
+    options:
+      debian_autopatch_origins:
+        type: list
+        elements: str
+      debian_autopatch_extra_origins:
+        type: list
+        elements: str
+      debian_autopatch_hold:
+        type: list
+        elements: str
+      debian_autopatch_upgrade_oncalendar:
+        type: str
+      debian_autopatch_randomized_delay:
+        type: str
+      debian_autopatch_reboot_enabled:
+        type: bool
+      debian_autopatch_reboot_time:
+        type: str
